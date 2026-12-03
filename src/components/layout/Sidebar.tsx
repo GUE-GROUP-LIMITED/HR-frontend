@@ -30,7 +30,7 @@ import { useNotifications } from '@/contexts/NotificationContext'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { api } from '@/services/api'
+import { api, OPERATIONS_BACKEND_ENABLED } from '@/services/api'
 import { hasPermission } from '@/lib/access'
 
 interface SidebarProps {
@@ -43,7 +43,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
   const navigate = useNavigate()
   const canAccessPayroll = !isBackendMode && hasPermission(currentUser, 'view_payroll')
   const canAccessStaff = hasPermission(currentUser, 'view_staff')
-  const canAccessOperations = !isBackendMode && hasPermission(currentUser, 'view_operations')
+  const canAccessOperations =
+    (!isBackendMode || OPERATIONS_BACKEND_ENABLED) && hasPermission(currentUser, 'view_operations')
   const canAccessMonitoring = hasPermission(currentUser, 'view_monitoring')
   const { data: posDashboard } = useQuery({
     queryKey: ['pos-dashboard', currentUser.id],

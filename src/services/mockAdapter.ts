@@ -30,9 +30,15 @@ import {
   StaffTransferPayload,
   CreateStaffPayload,
   UpdateStaffPayload,
+  UpdateWebsitePayload,
+  CreateOperationalWorkItemPayload,
+  UpdateOperationalWorkItemPayload,
 } from '@/types/api'
 import {
+  GroupEntity,
   MeetingInviteStatus,
+  OperationalWorkItem,
+  OperationalWorkStatus,
   StaffMeeting,
   StaffTerminationRequest,
   StaffTerminationApproval,
@@ -49,6 +55,7 @@ import {
   GROUP_ENTITIES,
   GROUP_HEAD_DEMO_USER,
   GROUP_OFFICE_PAYROLL_APPROVER,
+  INITIAL_OPERATIONAL_WORK,
   PAYROLL_ENTRY_DEMO_USERS,
   SUBSIDIARY_HEAD_DEMO_USERS,
   UNIT_HEAD_DEMO_USERS,
@@ -111,6 +118,7 @@ const STORAGE_KEYS = {
   POS_SALES: 'gue_hr_pos_sales_v1',
   WEB_ORDERS: 'gue_hr_logistics_website_orders_v1',
   POS_CATALOG: 'gue_hr_pos_catalog_v1',
+  OPERATION_WORK_ITEMS: 'gue_hr_operation_work_items_v1',
 }
 const CATEGORY_SEED_MIGRATION_KEY = 'gue_hr_category_group_seed_v1'
 const MEETING_CREATOR_ROLES: UserRole[] = [
@@ -899,6 +907,24 @@ export class MockApiService {
     return site
   }
 
+  static async updateWebsite(websiteId: string, payload: UpdateWebsitePayload): Promise<Website> {
+    await delay()
+    const websites = await this.getWebsites()
+    const index = websites.findIndex((site) => site.id === websiteId)
+    if (index === -1) throw new Error('Website not found')
+    const current = websites[index]
+    const updated: Website = {
+      ...current,
+      name: payload.name ?? current.name,
+      domain: payload.domain ?? current.domain,
+      is_active: payload.is_active ?? current.is_active,
+    }
+    websites[index] = updated
+    saveToStorage(STORAGE_KEYS.WEBSITES, websites)
+    await this.logAudit('u1', 'Lucas Graham', 'super_admin', 'UPDATE_WEBSITE', 'Website', updated.id, payload)
+    return updated
+  }
+
   // --- Categories ---
   static async getCategories(): Promise<Category[]> {
     await delay()
@@ -947,6 +973,7 @@ export class MockApiService {
     default_assignee_id?: string
     description?: string
     audience?: CategoryAudience
+    keywords?: string[]
   }): Promise<Category> {
     await delay()
     const categories = await this.getCategories()
@@ -965,6 +992,7 @@ export class MockApiService {
       default_assignee_id: payload.default_assignee_id || null,
       default_assignee_name: assignee?.name,
       description: payload.description || '',
+      keywords: payload.keywords,
     }
     const updated = [...categories, newCat]
     saveToStorage(STORAGE_KEYS.CATEGORIES, updated)
@@ -1691,7 +1719,7 @@ export class MockApiService {
 
   static async assignMessage(
     messageId: string,
-    staffId: string,
+    staffId: string | null,
     actor: { id: string; name: string }
   ): Promise<Message> {
     await delay()
@@ -1700,18 +1728,20 @@ export class MockApiService {
     if (!msg) throw new Error('Message not found')
 
     const users = await this.getUsers()
-    const staff = users.find((u) => u.id === staffId)
-    if (!staff) throw new Error('Staff member not found')
+    const staff = staffId ? users.find((u) => u.id === staffId) : null
+    if (staffId && !staff) throw new Error('Staff member not found')
 
     const prevAssignee = msg.assigned_to?.name || 'Unassigned'
-    msg.assigned_to = {
-      id: staff.id,
-      name: staff.name,
-      email: staff.email,
-      avatar: staff.avatar,
-    }
+    msg.assigned_to = staff
+      ? {
+          id: staff.id,
+          name: staff.name,
+          email: staff.email,
+          avatar: staff.avatar,
+        }
+      : null
     msg.assigned_by = { id: actor.id, name: actor.name }
-    if (msg.status === 'new') {
+    if (msg.status === 'new' && staff) {
       msg.status = 'assigned'
     }
     msg.updated_at = new Date().toISOString()
@@ -1726,22 +1756,23 @@ export class MockApiService {
       actor_name: actor.name,
       action: 'assigned',
       from_value: prevAssignee,
-      to_value: staff.name,
+      to_value: staff?.name || 'Unassigned',
       created_at: new Date().toISOString(),
     })
     saveToStorage(STORAGE_KEYS.EVENTS, events)
 
-    // Send notification to staff member
-    await this.createNotification({
-      user_id: staff.id,
-      title: 'New Message Assigned to You',
-      message: `${actor.name} assigned you: "${msg.subject}" from ${msg.website.name}`,
-      type: 'info',
-      link: `/inbox?id=${msg.id}`,
-    })
+    if (staff) {
+      await this.createNotification({
+        user_id: staff.id,
+        title: 'New Message Assigned to You',
+        message: `${actor.name} assigned you: "${msg.subject}" from ${msg.website.name}`,
+        type: 'info',
+        link: `/inbox?id=${msg.id}`,
+      })
+    }
 
     await this.logAudit(actor.id, actor.name, 'hr', 'ASSIGN_MESSAGE', 'Message', messageId, {
-      staff_name: staff.name,
+      staff_name: staff?.name || 'Unassigned',
       subject: msg.subject,
     })
 
@@ -2547,13 +2578,17 @@ export class MockApiService {
     }
 
     responses.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    const page = filters?.page || 1
+    const limit = filters?.limit || 20
+    const start = (page - 1) * limit
 
     return {
-      data: responses,
+      data: responses.slice(start, start + limit),
       meta: {
-        page: filters?.page || 1,
-        limit: filters?.limit || 20,
+        page,
+        limit,
         total: responses.length,
+        totalPages: Math.ceil(responses.length / limit) || 1,
       },
     }
   }
@@ -2704,5 +2739,102 @@ export class MockApiService {
     })
     saveToStorage(STORAGE_KEYS.NOTIFICATIONS, list)
     return true
+  }
+
+  private static operationEntityScope(entityId: string) {
+    const entity = GROUP_ENTITIES.find((candidate) => candidate.id === entityId)
+    return {
+      companyId: entity?.type === 'operating_unit' ? entity.parentId ?? entity.id : entityId,
+      unitId: entity?.type === 'operating_unit' ? entity.id : undefined,
+    }
+  }
+
+  private static assertCanManageOperationWorkItem(actor: User | undefined, entityId: string) {
+    if (!actor) return
+    const { companyId, unitId } = this.operationEntityScope(entityId)
+    if (!hasScopedPermission(actor, 'manage_operations', companyId, unitId)) {
+      throw new Error('You do not have permission to manage this work item')
+    }
+  }
+
+  static async getOperationEntities(): Promise<GroupEntity[]> {
+    await delay()
+    return GROUP_ENTITIES
+  }
+
+  static async getOperationWorkItems(filters?: {
+    entity_id?: string
+    status?: OperationalWorkStatus
+  }): Promise<OperationalWorkItem[]> {
+    await delay()
+    const items = getFromStorage<OperationalWorkItem[]>(
+      STORAGE_KEYS.OPERATION_WORK_ITEMS,
+      INITIAL_OPERATIONAL_WORK
+    )
+    return items.filter(
+      (item) =>
+        (!filters?.entity_id || item.entityId === filters.entity_id) &&
+        (!filters?.status || item.status === filters.status)
+    )
+  }
+
+  static async createOperationWorkItem(
+    payload: CreateOperationalWorkItemPayload,
+    actor?: User
+  ): Promise<OperationalWorkItem> {
+    await delay()
+    this.assertCanManageOperationWorkItem(actor, payload.entity_id)
+    const items = getFromStorage<OperationalWorkItem[]>(
+      STORAGE_KEYS.OPERATION_WORK_ITEMS,
+      INITIAL_OPERATIONAL_WORK
+    )
+    const item: OperationalWorkItem = {
+      id: `op_${Date.now()}_${items.length}`,
+      entityId: payload.entity_id,
+      title: payload.title.trim(),
+      workstream: payload.workstream.trim(),
+      summary: payload.summary.trim(),
+      status: payload.status ?? 'planned',
+      priority: payload.priority,
+      owner_id: payload.owner_id,
+      assignee_id: payload.assignee_id,
+      dueDate: payload.due_date || undefined,
+    }
+    items.unshift(item)
+    saveToStorage(STORAGE_KEYS.OPERATION_WORK_ITEMS, items)
+    return item
+  }
+
+  static async updateOperationWorkItem(
+    id: string,
+    payload: UpdateOperationalWorkItemPayload,
+    actor?: User
+  ): Promise<OperationalWorkItem> {
+    await delay()
+    const items = getFromStorage<OperationalWorkItem[]>(
+      STORAGE_KEYS.OPERATION_WORK_ITEMS,
+      INITIAL_OPERATIONAL_WORK
+    )
+    const index = items.findIndex((item) => item.id === id)
+    if (index === -1) throw new Error('Work item not found')
+
+    const existing = items[index]
+    const targetEntityId = payload.entity_id ?? existing.entityId
+    this.assertCanManageOperationWorkItem(actor, targetEntityId)
+
+    const updated: OperationalWorkItem = { ...existing }
+    if (payload.entity_id !== undefined) updated.entityId = payload.entity_id
+    if (payload.title !== undefined) updated.title = payload.title.trim()
+    if (payload.workstream !== undefined) updated.workstream = payload.workstream.trim()
+    if (payload.summary !== undefined) updated.summary = payload.summary.trim()
+    if (payload.status !== undefined) updated.status = payload.status
+    if (payload.priority !== undefined) updated.priority = payload.priority
+    if (payload.owner_id !== undefined) updated.owner_id = payload.owner_id
+    if (payload.assignee_id !== undefined) updated.assignee_id = payload.assignee_id
+    if (payload.due_date !== undefined) updated.dueDate = payload.due_date || undefined
+
+    items[index] = updated
+    saveToStorage(STORAGE_KEYS.OPERATION_WORK_ITEMS, items)
+    return updated
   }
 }

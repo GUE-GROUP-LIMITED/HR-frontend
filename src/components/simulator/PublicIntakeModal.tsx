@@ -39,7 +39,9 @@ export const PublicIntakeModal: React.FC<PublicIntakeModalProps> = ({ open, onCl
         if (sites.length && !selectedWebsiteId) setSelectedWebsiteId(sites[0].id)
       })
       api.categories.list().then((cats) => {
-        const publicCategories = cats.filter((category) => category.audience !== 'internal')
+        const publicCategories = cats.filter(
+          (category) => category.audience !== 'internal' && category.audience !== 'external'
+        )
         setCategories(publicCategories)
         if (
           publicCategories.length &&

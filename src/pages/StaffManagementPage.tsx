@@ -95,7 +95,7 @@ export const StaffManagementPage: React.FC = () => {
   const { data: terminationRequests } = useQuery({
     queryKey: ['staff-termination-requests', currentUser.id],
     queryFn: () => api.staff.listTerminationRequests(currentUser),
-    enabled: !isBackendMode,
+    enabled: hasPermission(currentUser, 'view_staff'),
   })
 
   const searchText = search.trim().toLowerCase()
@@ -151,13 +151,30 @@ export const StaffManagementPage: React.FC = () => {
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to update staff profile.'),
   })
 
+  const setStaffStatusMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      api.staff.update(id, { is_active: isActive }, currentUser),
+    onSuccess: (staff) => {
+      refreshStaff()
+      setActionNotice(`${staff.name} ${staff.is_active ? 'activated' : 'deactivated'}.`)
+      setActionError('')
+    },
+    onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to update staff status.'),
+  })
+
   const transferStaffMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: StaffTransferPayload }) =>
       api.staff.transfer(id, payload, currentUser),
-    onSuccess: ({ staff }) => {
+    onSuccess: ({ staff, email_status }) => {
       refreshStaff()
       setStaffAction(null)
-      setActionNotice(`${staff.name} transferred. The transfer letter email is simulated in this demo.`)
+      setActionNotice(
+        `${staff.name} transferred. ${
+          email_status === 'queued'
+            ? 'The transfer letter email is queued.'
+            : 'The transfer letter email is simulated in this demo.'
+        }`
+      )
       setActionError('')
     },
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to transfer staff.'),
@@ -196,7 +213,9 @@ export const StaffManagementPage: React.FC = () => {
       refreshStaff()
       setActionNotice(
         request.status === 'approved'
-          ? 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.'
+          ? isBackendMode
+            ? 'Termination approved. Staff access has been deactivated.'
+            : 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.'
           : request.status === 'pending_executive'
             ? 'HR review completed. Executive approval is now required.'
             : 'Termination request was declined.'
@@ -206,26 +225,32 @@ export const StaffManagementPage: React.FC = () => {
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to review termination request.'),
   })
 
-  const openStaffAction = (action: StaffAction, staff: User) => {
+  const openStaffAction = async (action: StaffAction, staff: User) => {
     const today = new Date().toISOString().slice(0, 10)
     setActionNotice('')
     setActionError('')
     setStaffAction({ action, staff })
+    const detail = await api.staff.get(staff.id).catch(() => staff)
     setEditValues({
-      name: staff.name,
-      email: staff.email,
-      phone: staff.phone,
-      department: staff.department,
-      job_title: staff.job_title,
+      name: detail.name,
+      email: detail.email,
+      phone: detail.phone,
+      department: detail.department,
+      job_title: detail.job_title,
+      company_id: detail.company_id,
+      unit_id: detail.unit_id,
+      work_location: detail.work_location,
+      employment_type: detail.employment_type,
+      manager_id: detail.manager_id,
       ...(currentUser.role === 'hr' || currentUser.role === 'super_admin'
-        ? { date_of_birth: staff.date_of_birth, hire_date: staff.hire_date }
+        ? { date_of_birth: detail.date_of_birth, hire_date: detail.hire_date }
         : {}),
     })
     setTransferValues({
-      unit_id: staff.unit_id || staff.company_id || '',
-      work_location: staff.work_location || '',
-      department: staff.department || '',
-      job_title: staff.job_title || '',
+      unit_id: detail.unit_id || detail.company_id || '',
+      work_location: detail.work_location || '',
+      department: detail.department || '',
+      job_title: detail.job_title || '',
       effective_date: today,
       reason: '',
     })
@@ -392,12 +417,14 @@ export const StaffManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {!isBackendMode && terminationRequests && terminationRequests.length > 0 && (
+      {terminationRequests && terminationRequests.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-sm">Termination approvals</CardTitle>
             <CardDescription className="text-xs">
-              Access is disabled only after the final executive approval.
+              {isBackendMode
+                ? 'Approved terminations deactivate staff access immediately.'
+                : 'Access is disabled only after the final executive approval.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -559,7 +586,21 @@ export const StaffManagementPage: React.FC = () => {
                           <Button variant="outline" size="sm" onClick={() => openStaffAction('edit', staff)} className="h-8 gap-1 text-[10px]">
                             <Pencil className="h-3 w-3" /> Edit
                           </Button>
-                          {staff.is_active && !isBackendMode && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={setStaffStatusMutation.isPending}
+                            onClick={() => {
+                              const next = !staff.is_active
+                              if (confirm(`${next ? 'Activate' : 'Deactivate'} ${staff.name}?`)) {
+                                setStaffStatusMutation.mutate({ id: staff.id, isActive: next })
+                              }
+                            }}
+                            className="h-8 gap-1 text-[10px]"
+                          >
+                            <UserRoundX className="h-3 w-3" /> {staff.is_active ? 'Deactivate' : 'Activate'}
+                          </Button>
+                          {staff.is_active && (
                             <>
                               <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
                                 <ArrowRightLeft className="h-3 w-3" /> Transfer
@@ -620,18 +661,16 @@ export const StaffManagementPage: React.FC = () => {
             </div>
           </div>
 
-          {!isBackendMode && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Job Title / Description
-              </label>
-              <Input
-                placeholder="Demo job title"
-                value={jobTitle}
-                onChange={(e) => setJobTitle(e.target.value)}
-              />
-            </div>
-          )}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Job Title / Description
+            </label>
+            <Input
+              placeholder="Demo job title"
+              value={jobTitle}
+              onChange={(e) => setJobTitle(e.target.value)}
+            />
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -737,15 +776,44 @@ export const StaffManagementPage: React.FC = () => {
                     </select>
                   </label>
                 </div>
-                {!isBackendMode && (
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Job title
-                    <Input value={editValues.job_title || ''} onChange={(event) =>
-                      setEditValues((value) => ({ ...value, job_title: event.target.value }))
+                <label className="block text-xs font-semibold text-slate-700">
+                  Job title
+                  <Input value={editValues.job_title || ''} onChange={(event) =>
+                    setEditValues((value) => ({ ...value, job_title: event.target.value }))
+                  } />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Work location
+                    <Input value={editValues.work_location || ''} onChange={(event) =>
+                      setEditValues((value) => ({ ...value, work_location: event.target.value }))
                     } />
                   </label>
-                )}
-                {!isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                  <label className="text-xs font-semibold text-slate-700">
+                    Employment type
+                    <Input value={editValues.employment_type || ''} onChange={(event) =>
+                      setEditValues((value) => ({ ...value, employment_type: event.target.value }))
+                    } />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Manager
+                    <select
+                      value={editValues.manager_id || ''}
+                      onChange={(event) =>
+                        setEditValues((value) => ({ ...value, manager_id: event.target.value || undefined }))
+                      }
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                    >
+                      <option value="">No manager</option>
+                      {(staffList ?? [])
+                        .filter((staff) => staff.id !== staffAction.staff.id && staff.is_active)
+                        .map((staff) => (
+                          <option key={staff.id} value={staff.id}>{staff.name}</option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-semibold text-slate-700">
                       Date of birth (HR only)

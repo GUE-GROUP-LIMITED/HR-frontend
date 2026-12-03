@@ -60,6 +60,13 @@ export const ResponseMonitoringPage: React.FC = () => {
     enabled: Boolean(detailStaffId),
   })
 
+  const { data: detailResponses } = useQuery({
+    queryKey: ['monitoring', 'staff-detail-responses', detailStaffId],
+    queryFn: () =>
+      api.monitoring.getResponsesFeed({ staff_id: detailStaffId!, limit: 5 }),
+    enabled: Boolean(detailStaffId),
+  })
+
   // Send reminder mutation
   const reminderMutation = useMutation({
     mutationFn: ({ staffId, messageId, note }: { staffId: string; messageId?: string; note?: string }) =>
@@ -418,8 +425,8 @@ export const ResponseMonitoringPage: React.FC = () => {
             <div>
               <h4 className="text-xs font-bold text-slate-900 mb-2">Recent responses</h4>
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {responsesFeed?.data?.length ? (
-                  responsesFeed.data.slice(0, 5).map((response) => (
+                {detailResponses?.data?.length ? (
+                  detailResponses.data.map((response) => (
                     <div key={response.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
                       <div className="flex items-center justify-between gap-3">
                         <span className="font-bold text-slate-800">{response.staff_name}</span>

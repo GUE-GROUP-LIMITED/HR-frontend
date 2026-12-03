@@ -110,6 +110,11 @@ export const InboxPage: React.FC = () => {
       }, currentUser),
   })
 
+  const { data: messageStats } = useQuery({
+    queryKey: ['messages', 'stats', currentUser.id],
+    queryFn: () => api.messages.stats(currentUser),
+  })
+
   const { data: websites } = useQuery({
     queryKey: ['websites'],
     queryFn: () => api.websites.list(),
@@ -126,7 +131,10 @@ export const InboxPage: React.FC = () => {
   })
 
   const internalCategories = (categories ?? []).filter(
-    (category) => category.audience !== 'public'
+    (category) => category.audience !== 'public' && category.audience !== 'external'
+  )
+  const externalCategories = (categories ?? []).filter(
+    (category) => category.audience !== 'public' && category.audience !== 'internal'
   )
   const requestingUnit =
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.unit_id) ??
@@ -142,7 +150,8 @@ export const InboxPage: React.FC = () => {
           scope.companyId === '*'
       )
   )
-  const internalAssignees = unitAssignees
+  const internalAssignees =
+    isBackendMode && unitAssignees.length === 0 ? staffList ?? [] : unitAssignees
   const getRequestDefaultAssignee = (targetUnitId: string, categoryId: string) => {
     const category = internalCategories.find((item) => item.id === categoryId)
     const eligibleAssignees = (staffList ?? []).filter(
@@ -167,7 +176,7 @@ export const InboxPage: React.FC = () => {
         {
           category_id: requestCategoryId,
           target_unit_id: requestTargetUnitId,
-          assignee_id: requestAssigneeId,
+          assignee_id: requestAssigneeId || undefined,
           subject: requestSubject.trim(),
           message: requestMessage.trim(),
         },
@@ -228,8 +237,8 @@ export const InboxPage: React.FC = () => {
     setExternalContactName('')
     setExternalContactEmail('')
     setExternalRequestCategoryId(
-      internalCategories.find((category) => category.id === 'c18')?.id ??
-      internalCategories[0]?.id ??
+      externalCategories.find((category) => category.id === 'c18')?.id ??
+      externalCategories[0]?.id ??
       ''
     )
     setExternalRequestOpen(true)
@@ -283,29 +292,52 @@ export const InboxPage: React.FC = () => {
           <Badge variant="outline" className="text-xs px-3 py-1 font-semibold">
             {meta?.total || messages.length} Total Messages
           </Badge>
-          {!isBackendMode && (
-            <>
-              <Button
-                onClick={openInternalRequest}
-                disabled={!internalCategories.length || !staffList?.length}
-                className="gap-2"
-              >
-                <Plus className="h-4 w-4" />
-                New Internal Request
-              </Button>
-              <Button
-                onClick={openExternalRequest}
-                disabled={!internalCategories.length}
-                variant="outline"
-                className="gap-2"
-              >
-                <ExternalLink className="h-4 w-4" />
-                New External Request
-              </Button>
-            </>
-          )}
+          <>
+            <Button
+              onClick={openInternalRequest}
+              disabled={!internalCategories.length || !staffList?.length}
+              className="gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              New Internal Request
+            </Button>
+            <Button
+              onClick={openExternalRequest}
+              disabled={!externalCategories.length}
+              variant="outline"
+              className="gap-2"
+            >
+              <ExternalLink className="h-4 w-4" />
+              New External Request
+            </Button>
+          </>
         </div>
       </div>
+
+      {messageStats && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total messages</p>
+            <p className="mt-1 text-xl font-black text-slate-900">{messageStats.total}</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">New</p>
+            <p className="mt-1 text-xl font-black text-sky-600">{messageStats.by_status.new ?? 0}</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Overdue</p>
+            <p className="mt-1 text-xl font-black text-rose-600">{messageStats.overdue}</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg first reply</p>
+            <p className="mt-1 text-xl font-black text-slate-900">
+              {messageStats.average_first_response_hours == null
+                ? '—'
+                : `${messageStats.average_first_response_hours}h`}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-soft space-y-3">
@@ -333,8 +365,8 @@ export const InboxPage: React.FC = () => {
             >
               <option value="all">All Sources</option>
               <option value="public">Public Website</option>
-              {!isBackendMode && <option value="internal">Internal Requests</option>}
-              {!isBackendMode && <option value="external">External Requests</option>}
+              <option value="internal">Internal Requests</option>
+              <option value="external">External Requests</option>
             </select>
           </div>
 
@@ -733,7 +765,7 @@ export const InboxPage: React.FC = () => {
               Assign to *
             </label>
             <select
-              required
+              required={!isBackendMode}
               value={requestAssigneeId}
               onChange={(event) => setRequestAssigneeId(event.target.value)}
               className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
@@ -800,7 +832,7 @@ export const InboxPage: React.FC = () => {
                 internalRequestMutation.isPending ||
                 !requestCategoryId ||
                 !requestTargetUnitId ||
-                !requestAssigneeId
+                (!isBackendMode && !requestAssigneeId)
               }
               className="gap-2"
             >
@@ -870,7 +902,7 @@ export const InboxPage: React.FC = () => {
                 onChange={(event) => setExternalRequestCategoryId(event.target.value)}
                 className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
               >
-                {internalCategories.map((category) => (
+                {externalCategories.map((category) => (
                   <option key={category.id} value={category.id}>{category.name}</option>
                 ))}
               </select>

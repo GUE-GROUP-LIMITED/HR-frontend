@@ -3,28 +3,37 @@ import { MockApiService } from './mockAdapter'
 import {
   mapBackendAuditLog,
   mapBackendCategory,
+  mapBackendGroupEntity,
   mapBackendMeDashboard,
   mapBackendMessage,
   mapBackendMessageDetail,
+  mapBackendMessageStats,
   mapBackendMonitoringOverview,
   mapBackendNotification,
+  mapBackendOperationalWorkItem,
   mapBackendResponse,
   mapBackendStaffPerformance,
+  mapBackendTerminationRequest,
   mapBackendUser,
   mapBackendWebsite,
   BackendAuditLog,
   BackendCategory,
+  BackendGroupEntity,
   BackendMeDashboard,
   BackendMessage,
   BackendMessageResponse,
+  BackendMessageStats,
   BackendMonitoringOverview,
   BackendNotification,
+  BackendOperationalWorkItem,
   BackendStaffPerformance,
+  BackendTerminationRequest,
   BackendUser,
   BackendWebsite,
 } from './backendAdapter'
 import {
   Message,
+  MessageResponse,
   Website,
   Category,
   User,
@@ -33,9 +42,15 @@ import {
   MessageStatus,
   StaffPerformanceSummary,
   DashboardOverviewStats,
+  MessageStats,
 } from '@/types'
-import { StaffMeeting, StaffTerminationRequest } from '@/types/operations'
-import { PayrollPeriod } from '@/types/operations'
+import {
+  GroupEntity,
+  OperationalWorkItem,
+  PayrollPeriod,
+  StaffMeeting,
+  StaffTerminationRequest,
+} from '@/types/operations'
 import {
   CandidateApplication,
   CreateCandidateApplicationPayload,
@@ -53,6 +68,15 @@ import {
   MessageFilters,
   StaffFilters,
   MonitoringFilters,
+  MeMessageFilters,
+  MeResponseFilters,
+  UserFilters,
+  CreateUserPayload,
+  UpdateUserPayload,
+  CreateWebsitePayload,
+  UpdateWebsitePayload,
+  CreateCategoryPayload,
+  UpdateCategoryPayload,
   PublicContactPayload,
   InternalRequestPayload,
   ExternalRequestPayload,
@@ -65,12 +89,16 @@ import {
   CreateStaffPayload,
   UpdateStaffPayload,
   SendResponsePayload,
+  CreateOperationalWorkItemPayload,
+  UpdateOperationalWorkItemPayload,
 } from '@/types/api'
 
 // Mock mode remains available for local development and the demo-only modules that
 // are not part of the HR Contact Hub backend contract.
 export const USE_MOCK_API =
   import.meta.env.MODE === 'test' || import.meta.env.VITE_USE_MOCK_API !== 'false'
+export const OPERATIONS_BACKEND_ENABLED =
+  !USE_MOCK_API && import.meta.env.VITE_OPERATIONS_BACKEND_ENABLED !== 'false'
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'https://hr-backend-emp1.onrender.com/api/v1'
 
@@ -235,6 +263,13 @@ function cleanBackendParams<T extends Record<string, unknown>>(params: T) {
   )
 }
 
+function toBackendCategoryAudience(audience?: Category['audience']) {
+  if (audience === 'internal') return 'internal'
+  if (audience === 'external') return 'external'
+  if (audience === 'public') return 'public'
+  return 'all'
+}
+
 async function getBackendMessage(messageId: string) {
   const [detailRes, references] = await Promise.all([
     apiClient.get(`/messages/${messageId}`),
@@ -281,17 +316,54 @@ export const api = {
     list: async (filters?: MessageFilters, viewer?: User): Promise<ApiResponse<Message[]>> => {
       if (USE_MOCK_API) return MockApiService.getMessages(filters, viewer)
       const { source_type, assigned_to, ...rest } = filters ?? {}
-      if (source_type && source_type !== 'public') {
-        return {
-          data: [],
-          meta: { page: filters?.page || 1, limit: filters?.limit || 20, total: 0 },
-        }
-      }
       const params = cleanBackendParams({
         ...rest,
         assigned_to: assigned_to === 'all' || assigned_to === 'unassigned' ? undefined : assigned_to,
       }) as Record<string, unknown>
       delete params.viewer_id
+
+      if (source_type) {
+        const references = await getBackendReferences(viewer)
+        const allMessages: Message[] = []
+        let page = 1
+        let totalPages = 1
+        do {
+          const res = await apiClient.get('/messages', {
+            params: { ...params, page, limit: 100 },
+          })
+          const pageMessages = (res.data.data as BackendMessage[]).map((message) =>
+            mapBackendMessage(message, references)
+          )
+          allMessages.push(...pageMessages)
+          const meta = res.data.meta as
+            | { total?: number; limit?: number; totalPages?: number }
+            | undefined
+          const total = meta?.total ?? allMessages.length
+          const pageLimit = meta?.limit ?? 100
+          totalPages = meta?.totalPages ?? Math.max(1, Math.ceil(total / pageLimit))
+          page += 1
+        } while (page <= totalPages && page <= 20)
+
+        let data = allMessages.filter(
+          (message) => (message.source_type ?? 'public') === source_type
+        )
+        if (assigned_to === 'unassigned') {
+          data = data.filter((message) => !message.assigned_to)
+        }
+        const requestedPage = filters?.page ?? 1
+        const requestedLimit = filters?.limit ?? 20
+        const start = (requestedPage - 1) * requestedLimit
+        return {
+          data: data.slice(start, start + requestedLimit),
+          meta: {
+            page: requestedPage,
+            limit: requestedLimit,
+            total: data.length,
+            totalPages: Math.max(1, Math.ceil(data.length / requestedLimit)),
+          },
+        }
+      }
+
       const [res, references] = await Promise.all([
         apiClient.get('/messages', { params }),
         getBackendReferences(viewer),
@@ -316,7 +388,74 @@ export const api = {
       ])
       return mapBackendMessageDetail(res.data.data as BackendMessage, references)
     },
-    assign: async (messageId: string, staffId: string, actor: { id: string; name: string }) => {
+    stats: async (viewer?: User): Promise<MessageStats> => {
+      if (USE_MOCK_API) {
+        const result = await MockApiService.getMessages({ limit: 1000 }, viewer)
+        const messages = result.data
+        const byStatus: Record<string, number> = {}
+        const byCategory: Record<string, number> = {}
+        const byWebsite: Record<string, number> = {}
+        let overdue = 0
+        let firstResponseTotal = 0
+        let firstResponseCount = 0
+        let resolutionTotal = 0
+        let resolutionCount = 0
+        messages.forEach((message) => {
+          byStatus[message.status] = (byStatus[message.status] ?? 0) + 1
+          const categoryId = message.category_id || message.category?.id || 'uncategorized'
+          const websiteId = message.website_id || message.website?.id || 'unknown'
+          byCategory[categoryId] = (byCategory[categoryId] ?? 0) + 1
+          byWebsite[websiteId] = (byWebsite[websiteId] ?? 0) + 1
+          if (message.is_overdue) overdue += 1
+          if (message.first_response_at && message.created_at) {
+            firstResponseTotal += Math.max(
+              0,
+              (new Date(message.first_response_at).getTime() - new Date(message.created_at).getTime()) / 36e5
+            )
+            firstResponseCount += 1
+          }
+          if (message.resolved_at && message.created_at) {
+            resolutionTotal += Math.max(
+              0,
+              (new Date(message.resolved_at).getTime() - new Date(message.created_at).getTime()) / 36e5
+            )
+            resolutionCount += 1
+          }
+        })
+        return {
+          total: messages.length,
+          by_status: byStatus,
+          by_category: byCategory,
+          by_website: byWebsite,
+          overdue,
+          average_first_response_hours: firstResponseCount
+            ? Math.round((firstResponseTotal / firstResponseCount) * 10) / 10
+            : null,
+          average_resolution_hours: resolutionCount
+            ? Math.round((resolutionTotal / resolutionCount) * 10) / 10
+            : null,
+        }
+      }
+      const res = await apiClient.get('/messages/stats')
+      return mapBackendMessageStats(res.data.data as BackendMessageStats)
+    },
+    listResponses: async (id: string, viewer?: User) => {
+      if (USE_MOCK_API) {
+        const detail = await MockApiService.getMessage(id, viewer)
+        return { data: detail.responses, meta: undefined }
+      }
+      const [res, references] = await Promise.all([
+        apiClient.get(`/messages/${id}/responses`),
+        getBackendReferences(viewer),
+      ])
+      return {
+        data: (res.data.data as BackendMessageResponse[]).map((response) =>
+          mapBackendResponse(response, references)
+        ),
+        meta: res.data.meta,
+      }
+    },
+    assign: async (messageId: string, staffId: string | null, actor: { id: string; name: string }) => {
       if (USE_MOCK_API) return MockApiService.assignMessage(messageId, staffId, actor)
       await apiClient.patch(`/messages/${messageId}/assign`, { assigned_to: staffId })
       return getBackendMessage(messageId)
@@ -355,14 +494,99 @@ export const api = {
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createInternalRequest(payload, requester)
-      throw new Error('Internal requests are not part of the HR Contact Hub API')
+      const res = await apiClient.post('/messages/internal-requests', {
+        category_id: payload.category_id,
+        target_unit_id: payload.target_unit_id,
+        assignee_id: payload.assignee_id,
+        subject: payload.subject,
+        message: payload.message,
+      })
+      const data = res.data.data as { message_id?: string; id?: string; status?: string }
+      return { message_id: data.message_id || data.id || '', status: data.status || 'created' }
     },
     createExternalRequest: async (
       payload: ExternalRequestPayload,
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createExternalRequest(payload, requester)
-      throw new Error('External requests are not part of the HR Contact Hub API')
+      const res = await apiClient.post('/messages/external-requests', {
+        category_id: payload.category_id,
+        organization_name: payload.organization_name,
+        contact_name: payload.contact_name,
+        contact_email: payload.contact_email,
+        subject: payload.subject,
+        message: payload.message,
+      })
+      const data = res.data.data as { message_id?: string; id?: string; status?: string }
+      return { message_id: data.message_id || data.id || '', status: data.status || 'created' }
+    },
+  },
+
+  me: {
+    dashboard: async (viewer: User) => {
+      if (USE_MOCK_API) return MockApiService.getStaffDashboard(viewer.id)
+      const [dashboardRes, messagesRes, responsesRes, references] = await Promise.all([
+        apiClient.get('/me/dashboard'),
+        apiClient.get('/me/messages', { params: { limit: 50 } }),
+        apiClient.get('/me/responses', { params: { limit: 20 } }),
+        getBackendReferences(viewer),
+      ])
+      const dashboard = mapBackendMeDashboard(dashboardRes.data.data as BackendMeDashboard)
+      return {
+        ...dashboard,
+        messages: (messagesRes.data.data as BackendMessage[]).map((message) =>
+          mapBackendMessage(message, references)
+        ),
+        responses: (responsesRes.data.data as BackendMessageResponse[]).map((response) =>
+          mapBackendResponse(response, references)
+        ),
+      }
+    },
+    messages: async (
+      viewer: User,
+      filters?: MeMessageFilters
+    ): Promise<ApiResponse<Message[]>> => {
+      if (USE_MOCK_API) {
+        return MockApiService.getMessages(
+          {
+            ...(filters ?? {}),
+            status: filters?.status === 'all' ? undefined : filters?.status,
+            assigned_to: viewer.id,
+          },
+          viewer
+        )
+      }
+      const [res, references] = await Promise.all([
+        apiClient.get('/me/messages', { params: cleanBackendParams({ ...(filters ?? {}) }) }),
+        getBackendReferences(viewer),
+      ])
+      return {
+        data: (res.data.data as BackendMessage[]).map((message) =>
+          mapBackendMessage(message, references)
+        ),
+        meta: res.data.meta,
+      }
+    },
+    responses: async (
+      viewer: User,
+      filters?: MeResponseFilters
+    ): Promise<ApiResponse<MessageResponse[]>> => {
+      if (USE_MOCK_API) {
+        return MockApiService.getMonitoringResponses({ staff_id: viewer.id, ...(filters ?? {}) })
+      }
+      const [res, references] = await Promise.all([
+        apiClient.get('/me/responses', { params: cleanBackendParams({ ...(filters ?? {}) }) }),
+        getBackendReferences(viewer),
+      ])
+      return {
+        data: (res.data.data as BackendMessageResponse[]).map((response) =>
+          mapBackendResponse(response, references)
+        ),
+        meta: res.data.meta,
+      }
+    },
+    performance: async (viewer: User): Promise<StaffPerformanceSummary | undefined> => {
+      return api.staff.getPerformance(viewer)
     },
   },
 
@@ -389,6 +613,41 @@ export const api = {
     approveGroup: async (period: PayrollPeriod, actor: User): Promise<PayrollPeriod> => {
       if (USE_MOCK_API) return MockApiService.approveGroupPayroll(period, actor)
       throw new Error('Payroll approval is not part of the HR Contact Hub API')
+    },
+  },
+
+  operations: {
+    listEntities: async (): Promise<GroupEntity[]> => {
+      if (USE_MOCK_API || !OPERATIONS_BACKEND_ENABLED) return MockApiService.getOperationEntities()
+      const res = await apiClient.get('/operations/entities')
+      return (res.data.data as BackendGroupEntity[]).map(mapBackendGroupEntity)
+    },
+    listWorkItems: async (filters?: {
+      entity_id?: string
+      status?: OperationalWorkItem['status']
+    }): Promise<OperationalWorkItem[]> => {
+      if (USE_MOCK_API || !OPERATIONS_BACKEND_ENABLED) return MockApiService.getOperationWorkItems(filters)
+      const res = await apiClient.get('/operations/work-items', {
+        params: cleanBackendParams({ ...(filters ?? {}) }),
+      })
+      return (res.data.data as BackendOperationalWorkItem[]).map(mapBackendOperationalWorkItem)
+    },
+    createWorkItem: async (
+      payload: CreateOperationalWorkItemPayload,
+      actor?: User
+    ): Promise<OperationalWorkItem> => {
+      if (USE_MOCK_API || !OPERATIONS_BACKEND_ENABLED) return MockApiService.createOperationWorkItem(payload, actor)
+      const res = await apiClient.post('/operations/work-items', payload)
+      return mapBackendOperationalWorkItem(res.data.data as BackendOperationalWorkItem)
+    },
+    updateWorkItem: async (
+      id: string,
+      payload: UpdateOperationalWorkItemPayload,
+      actor?: User
+    ): Promise<OperationalWorkItem> => {
+      if (USE_MOCK_API || !OPERATIONS_BACKEND_ENABLED) return MockApiService.updateOperationWorkItem(id, payload, actor)
+      const res = await apiClient.patch(`/operations/work-items/${id}`, payload)
+      return mapBackendOperationalWorkItem(res.data.data as BackendOperationalWorkItem)
     },
   },
 
@@ -529,6 +788,16 @@ export const api = {
       const res = await apiClient.get('/staff', { params: cleanBackendParams({ ...(filters ?? {}) }) })
       return (res.data.data as BackendUser[]).map(mapBackendUser)
     },
+    get: async (id: string): Promise<User> => {
+      if (USE_MOCK_API) {
+        const staff = await MockApiService.getStaff()
+        const found = staff.find((item) => item.id === id)
+        if (!found) throw new Error('Staff member not found')
+        return found
+      }
+      const res = await apiClient.get(`/staff/${id}`)
+      return mapBackendUser(res.data.data as BackendUser)
+    },
     create: async (payload: CreateStaffPayload): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.createStaff(payload)
       const res = await apiClient.post('/staff', {
@@ -536,6 +805,14 @@ export const api = {
         email: payload.email,
         phone: payload.phone,
         department: payload.department,
+        job_title: payload.job_title,
+        company_id: payload.company_id,
+        unit_id: payload.unit_id,
+        work_location: payload.work_location,
+        date_of_birth: payload.date_of_birth,
+        hire_date: payload.hire_date,
+        employment_type: payload.employment_type,
+        manager_id: payload.manager_id,
         category_ids: payload.category_ids,
       })
       const created = res.data.data as Partial<BackendUser> & { id: string }
@@ -548,13 +825,35 @@ export const api = {
         phone: created.phone ?? payload.phone,
         is_active: created.is_active ?? true,
         category_ids: created.category_ids ?? payload.category_ids,
+        job_title: created.job_title ?? payload.job_title,
+        company_id: created.company_id ?? payload.company_id,
+        unit_id: created.unit_id ?? payload.unit_id,
+        work_location: created.work_location ?? payload.work_location,
+        date_of_birth: created.date_of_birth ?? payload.date_of_birth,
+        hire_date: created.hire_date ?? payload.hire_date,
+        employment_type: created.employment_type ?? payload.employment_type,
+        manager_id: created.manager_id ?? payload.manager_id,
         created_at: created.created_at,
       })
     },
     update: async (id: string, payload: UpdateStaffPayload, actor?: User): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.updateStaff(id, payload, actor)
       const body: Record<string, unknown> = {}
-      ;(['name', 'email', 'phone', 'department', 'category_ids'] as const).forEach((key) => {
+      ;([
+        'name',
+        'email',
+        'phone',
+        'department',
+        'job_title',
+        'company_id',
+        'unit_id',
+        'work_location',
+        'date_of_birth',
+        'hire_date',
+        'employment_type',
+        'manager_id',
+        'category_ids',
+      ] as const).forEach((key) => {
         if (payload[key] !== undefined) body[key] = payload[key]
       })
       if (Object.keys(body).length > 0) {
@@ -572,15 +871,38 @@ export const api = {
       actor: User
     ): Promise<StaffTransferResult> => {
       if (USE_MOCK_API) return MockApiService.transferStaff(id, payload, actor)
-      throw new Error('Staff transfers are not part of the HR Contact Hub API')
+      const res = await apiClient.post(`/staff/${id}/transfer`, payload)
+      const data = res.data.data as {
+        staff?: { id?: string }
+        email_status?: StaffTransferResult['email_status']
+        letter_text?: string
+      }
+      const detail = await apiClient.get(`/staff/${id}`)
+      return {
+        staff: mapBackendUser(detail.data.data as BackendUser),
+        email_status: data.email_status ?? 'queued',
+        letter_text: data.letter_text ?? '',
+      }
     },
     requestTermination: async (id: string, reason: string, actor: User) => {
       if (USE_MOCK_API) return MockApiService.requestStaffTermination(id, reason, actor)
-      throw new Error('Termination requests are not part of the HR Contact Hub API')
+      const res = await apiClient.post(`/staff/${id}/termination-requests`, { reason })
+      const data = res.data.data as BackendTerminationRequest
+      const staffDirectory = (await safeBackendCall(api.staff.list())) ?? []
+      return mapBackendTerminationRequest(
+        { ...data, staff_id: data.staff_id || id, reason: data.reason || reason },
+        staffDirectory
+      )
     },
     listTerminationRequests: async (viewer: User): Promise<StaffTerminationRequest[]> => {
       if (USE_MOCK_API) return MockApiService.getTerminationRequests(viewer)
-      return []
+      const [res, staffDirectory] = await Promise.all([
+        apiClient.get('/staff/termination-requests', { params: { page: 1, limit: 100 } }),
+        safeBackendCall(api.staff.list()),
+      ])
+      return (res.data.data as BackendTerminationRequest[]).map((item) =>
+        mapBackendTerminationRequest(item, staffDirectory ?? [])
+      )
     },
     decideTermination: async (
       id: string,
@@ -588,7 +910,13 @@ export const api = {
       actor: User
     ): Promise<StaffTerminationRequest> => {
       if (USE_MOCK_API) return MockApiService.decideStaffTermination(id, decision, actor)
-      throw new Error('Termination approvals are not part of the HR Contact Hub API')
+      const res = await apiClient.post(`/staff/termination-requests/${id}/decision`, {
+        decision: decision.decision,
+        note: decision.note,
+      })
+      const data = res.data.data as BackendTerminationRequest
+      const staffDirectory = (await safeBackendCall(api.staff.list())) ?? []
+      return mapBackendTerminationRequest(data, staffDirectory)
     },
     promote: async (
       id: string,
@@ -596,7 +924,9 @@ export const api = {
       actor: User
     ): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.promoteStaff(id, payload, actor)
-      throw new Error('Promotions are not part of the HR Contact Hub API')
+      await apiClient.post(`/staff/${id}/promote`, payload)
+      const detail = await apiClient.get(`/staff/${id}`)
+      return mapBackendUser(detail.data.data as BackendUser)
     },
     getDashboard: async (staffId: string) => {
       if (USE_MOCK_API) return MockApiService.getStaffDashboard(staffId)
@@ -726,17 +1056,26 @@ export const api = {
       const res = await apiClient.get('/websites')
       return (res.data.data as BackendWebsite[]).map(mapBackendWebsite)
     },
-    create: async (name: string, domain: string): Promise<Website> => {
-      if (USE_MOCK_API) return MockApiService.createWebsite(name, domain)
-      const res = await apiClient.post('/websites', { name, domain })
+    create: async (payload: CreateWebsitePayload): Promise<Website> => {
+      if (USE_MOCK_API) return MockApiService.createWebsite(payload.name, payload.domain)
+      const res = await apiClient.post('/websites', payload)
       const created = res.data.data as BackendWebsite & { site_key?: string }
-      return { ...mapBackendWebsite({ ...created, domain }), site_key: created.site_key ?? '' }
+      return { ...mapBackendWebsite({ ...created, domain: created.domain ?? payload.domain }), site_key: created.site_key ?? '' }
     },
     rotateKey: async (id: string): Promise<Website> => {
       if (USE_MOCK_API) return MockApiService.rotateSiteKey(id)
       const res = await apiClient.patch(`/websites/${id}`, { rotate_key: true })
       const rotated = res.data.data as BackendWebsite & { site_key?: string }
       return { ...mapBackendWebsite(rotated), site_key: rotated.site_key ?? '' }
+    },
+    update: async (id: string, payload: UpdateWebsitePayload): Promise<Website> => {
+      if (USE_MOCK_API) return MockApiService.updateWebsite(id, payload)
+      const res = await apiClient.patch(`/websites/${id}`, payload)
+      const updated = res.data.data as BackendWebsite & { site_key?: string }
+      return {
+        ...mapBackendWebsite(updated),
+        site_key: updated.site_key ?? '',
+      }
     },
   },
 
@@ -754,26 +1093,33 @@ export const api = {
         return { ...mapped, default_assignee_name: assignee?.name }
       })
     },
-    create: async (payload: {
-      name: string
-      default_assignee_id?: string
-      description?: string
-      audience?: Category['audience']
-    }): Promise<Category> => {
-      if (USE_MOCK_API) return MockApiService.createCategory(payload)
+    create: async (payload: CreateCategoryPayload): Promise<Category> => {
+      if (USE_MOCK_API) {
+        return MockApiService.createCategory({
+          ...payload,
+          default_assignee_id: payload.default_assignee_id ?? undefined,
+        })
+      }
       const res = await apiClient.post('/categories', {
         name: payload.name,
         default_assignee_id: payload.default_assignee_id || null,
+        description: payload.description,
+        audience: toBackendCategoryAudience(payload.audience),
+        keywords: payload.keywords,
       })
       const created = res.data.data as BackendCategory
       const staff = await safeBackendCall(api.staff.list())
       const assignee = staff?.find((item) => item.id === created.default_assignee_id)
       return { ...mapBackendCategory(created), default_assignee_name: assignee?.name }
     },
-    update: async (id: string, payload: Partial<Category>): Promise<Category> => {
+    update: async (id: string, payload: UpdateCategoryPayload): Promise<Category> => {
       if (USE_MOCK_API) return MockApiService.updateCategory(id, payload)
       const body: Record<string, unknown> = {}
       if (payload.name !== undefined) body.name = payload.name
+      if (payload.description !== undefined) body.description = payload.description
+      if (payload.audience !== undefined) body.audience = toBackendCategoryAudience(payload.audience)
+      if (payload.keywords !== undefined) body.keywords = payload.keywords
+      if (payload.is_active !== undefined) body.is_active = payload.is_active
       if (payload.default_assignee_id !== undefined) body.default_assignee_id = payload.default_assignee_id
       const res = await apiClient.patch(`/categories/${id}`, body)
       const updated = res.data.data as BackendCategory
@@ -790,14 +1136,18 @@ export const api = {
 
   // --- Super Admin Users ---
   users: {
-    list: async (filters?: { role?: string; page?: number; limit?: number }): Promise<User[]> => {
+    list: async (filters?: UserFilters): Promise<User[]> => {
       if (USE_MOCK_API) return MockApiService.getUsers()
       const res = await apiClient.get('/users', { params: cleanBackendParams({ ...(filters ?? {}) }) })
       return (res.data.data as BackendUser[]).map(mapBackendUser)
     },
-    create: async (payload: { name: string; email: string; role: User['role'] }): Promise<User> => {
+    create: async (payload: CreateUserPayload): Promise<User> => {
       if (USE_MOCK_API) throw new Error('User creation is only available in backend mode')
-      const res = await apiClient.post('/users', payload)
+      const res = await apiClient.post('/users', {
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+      })
       const created = res.data.data as Partial<BackendUser> & { id: string }
       return mapBackendUser({
         id: created.id,
@@ -808,9 +1158,17 @@ export const api = {
         created_at: created.created_at,
       })
     },
-    update: async (id: string, payload: { name?: string; role?: User['role'] }): Promise<User> => {
+    update: async (id: string, payload: UpdateUserPayload): Promise<User> => {
       if (USE_MOCK_API) throw new Error('User updates are only available in backend mode')
-      await apiClient.patch(`/users/${id}`, payload)
+      const body: Record<string, unknown> = {}
+      if (payload.name !== undefined) body.name = payload.name
+      if (payload.role !== undefined) body.role = payload.role
+      if (Object.keys(body).length > 0) {
+        await apiClient.patch(`/users/${id}`, body)
+      }
+      if (payload.is_active !== undefined) {
+        await apiClient.patch(`/users/${id}/status`, { is_active: payload.is_active })
+      }
       const users = await api.users.list()
       return users.find((user) => user.id === id) as User
     },
@@ -826,8 +1184,17 @@ export const api = {
   auditLogs: {
     list: async (): Promise<AuditLog[]> => {
       if (USE_MOCK_API) return MockApiService.getAuditLogs()
-      const res = await apiClient.get('/audit-logs', { params: { page: 1, limit: 100 } })
-      return (res.data.data as BackendAuditLog[]).map(mapBackendAuditLog)
+      const first = await apiClient.get('/audit-logs', { params: { page: 1, limit: 100 } })
+      const firstMeta = first.data.meta as { totalPages?: number } | undefined
+      const totalPages = Math.min(firstMeta?.totalPages ?? 1, 10)
+      const pages = await Promise.all(
+        Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+          apiClient.get('/audit-logs', { params: { page: index + 2, limit: 100 } })
+        )
+      )
+      return [first, ...pages]
+        .flatMap((res) => res.data.data as BackendAuditLog[])
+        .map(mapBackendAuditLog)
     },
   },
 
@@ -835,8 +1202,17 @@ export const api = {
   notifications: {
     list: async (viewer?: User): Promise<NotificationItem[]> => {
       if (USE_MOCK_API) return MockApiService.getNotifications(viewer)
-      const res = await apiClient.get('/notifications', { params: { page: 1, limit: 100 } })
-      return (res.data.data as BackendNotification[]).map(mapBackendNotification)
+      const first = await apiClient.get('/notifications', { params: { page: 1, limit: 100 } })
+      const firstMeta = first.data.meta as { totalPages?: number } | undefined
+      const totalPages = Math.min(firstMeta?.totalPages ?? 1, 10)
+      const pages = await Promise.all(
+        Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+          apiClient.get('/notifications', { params: { page: index + 2, limit: 100 } })
+        )
+      )
+      return [first, ...pages]
+        .flatMap((res) => res.data.data as BackendNotification[])
+        .map(mapBackendNotification)
     },
     markRead: async (id: string, viewer?: User): Promise<boolean> => {
       if (USE_MOCK_API) return MockApiService.markNotificationRead(id, viewer)
@@ -845,11 +1221,21 @@ export const api = {
     },
     markAllRead: async (viewer?: User): Promise<boolean> => {
       if (USE_MOCK_API) return MockApiService.markAllNotificationsRead(viewer)
-      const notifications = await api.notifications.list(viewer)
-      await Promise.all(
-        notifications.filter((item) => !item.is_read).map((item) => api.notifications.markRead(item.id, viewer))
-      )
-      return true
+      try {
+        await apiClient.post('/notifications/read-all')
+        return true
+      } catch (error) {
+        const status = (error as { status?: number; response?: { status?: number } }).status ??
+          (error as { response?: { status?: number } }).response?.status
+        if (status !== 404) throw error
+        const notifications = await api.notifications.list(viewer)
+        await Promise.all(
+          notifications
+            .filter((item) => !item.is_read)
+            .map((item) => api.notifications.markRead(item.id, viewer))
+        )
+        return true
+      }
     },
   },
 

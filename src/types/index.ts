@@ -49,6 +49,8 @@ export interface User {
   department?: string
   date_of_birth?: string
   hire_date?: string
+  employment_type?: string
+  manager_id?: string
   promotion_history?: StaffPromotion[]
   terminated_at?: string
   phone?: string
@@ -79,7 +81,7 @@ export interface Website {
   created_at: string
 }
 
-export type CategoryAudience = 'public' | 'internal' | 'both'
+export type CategoryAudience = 'public' | 'internal' | 'external' | 'all' | 'both'
 
 export interface Category {
   id: string
@@ -90,6 +92,8 @@ export interface Category {
   default_assignee_id?: string | null
   default_assignee_name?: string
   description?: string
+  keywords?: string[]
+  is_active?: boolean
 }
 
 export interface MessageResponse {
@@ -183,10 +187,21 @@ export interface AuditLog {
   actor_name: string
   actor_role: UserRole
   action: string
+  importance?: 'low' | 'medium' | 'high' | 'critical'
   entity: string
   entity_id: string
   metadata?: Record<string, any>
   created_at: string
+}
+
+export interface MessageStats {
+  total: number
+  by_status: Record<string, number>
+  by_category: Record<string, number>
+  by_website: Record<string, number>
+  overdue: number
+  average_first_response_hours: number | null
+  average_resolution_hours: number | null
 }
 
 export interface NotificationItem {

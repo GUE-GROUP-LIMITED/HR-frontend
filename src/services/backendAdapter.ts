@@ -6,6 +6,7 @@ import {
   MessageEvent,
   MessageNote,
   MessageResponse,
+  MessageStats,
   MessageStatus,
   NotificationItem,
   StaffPerformanceSummary,
@@ -13,6 +14,14 @@ import {
   UserRole,
   Website,
 } from '@/types'
+import {
+  EntityOperationalStatus,
+  GroupEntity,
+  GroupEntityType,
+  OperationalWorkItem,
+  OperationalWorkStatus,
+  StaffTerminationRequest,
+} from '@/types/operations'
 
 export interface BackendUser {
   id: string
@@ -29,6 +38,17 @@ export interface BackendUser {
     resolved?: number
     overdue?: number
   }
+  job_title?: string | null
+  company_id?: string | null
+  unit_id?: string | null
+  work_location?: string | null
+  date_of_birth?: string | null
+  hire_date?: string | null
+  employment_type?: string | null
+  manager_id?: string | null
+  access_scopes?: Array<Record<string, unknown>>
+  promotion_history?: User['promotion_history']
+  terminated_at?: string | null
   created_at?: string
 }
 
@@ -46,6 +66,8 @@ export interface BackendCategory {
   name: string
   default_assignee_id?: string | null
   description?: string
+  audience?: string
+  keywords?: string[]
   is_active?: boolean
   created_at?: string
 }
@@ -83,7 +105,7 @@ export interface BackendMessageResponse {
 
 export interface BackendMessage {
   id: string
-  website_id: string
+  website_id?: string
   website?: { id: string; name: string; domain?: string }
   sender_name: string
   sender_email: string
@@ -92,6 +114,20 @@ export interface BackendMessage {
   body: string
   category_id?: string | null
   category?: { id: string; name: string }
+  source_type?: Message['source_type'] | string
+  requester_id?: string
+  source_company_id?: string
+  source_work_location?: string
+  source_unit_id?: string
+  source_unit_name?: string
+  target_unit_id?: string
+  target_unit_name?: string
+  external_organization?: string
+  external_contact_name?: string
+  external_contact_email?: string
+  organization_name?: string
+  contact_name?: string
+  contact_email?: string
   status: MessageStatus
   assigned_to?: string | { id: string; name?: string; email?: string } | null
   assigned_by?: string | { id: string; name?: string } | null
@@ -134,6 +170,25 @@ export interface BackendAuditLog {
   created_at: string
 }
 
+export interface BackendTerminationRequest {
+  id: string
+  staff_id: string
+  status?: string
+  reason?: string
+  requested_by?: string
+  requester_name?: string
+  staff_name?: string
+  company_id?: string
+  unit_id?: string
+  work_location?: string
+  created_at?: string
+  updated_at?: string
+  completed_at?: string
+  letter_text?: string
+  email_status?: string
+  approvals?: unknown[]
+}
+
 export interface BackendStaffPerformance {
   staff_id?: string
   id?: string
@@ -163,14 +218,32 @@ export interface BackendStaffPerformance {
 }
 
 export interface BackendMonitoringOverview {
+  total?: number
   unassigned?: number
   assigned?: number
   awaiting_response?: number
+  in_progress?: number
   overdue?: number
   resolved?: number
+  avg_response_time_hours?: number
+  average_first_response_hours?: number
+  sla_compliance_rate?: number
   by_website?: Record<string, number>
   by_status?: Record<string, number>
   by_category?: Record<string, number>
+}
+
+export interface BackendMessageStats {
+  total?: number
+  by_status?: Record<string, number>
+  by_category?: Record<string, number>
+  by_website?: Record<string, number>
+  unassigned?: number
+  overdue?: number
+  average_first_response_hours?: number | null
+  avg_first_response_hours?: number | null
+  average_resolution_hours?: number | null
+  avg_resolution_hours?: number | null
 }
 
 export interface BackendMeDashboard {
@@ -179,6 +252,16 @@ export interface BackendMeDashboard {
   resolved?: number
   overdue?: number
   average_first_response_hours?: number | null
+  summary?: {
+    assigned?: number
+    in_progress?: number
+    resolved?: number
+    overdue?: number
+    total?: number
+    avg_response_time_hours?: number
+    average_first_response_hours?: number | null
+    resolution_rate?: number
+  }
 }
 
 const FALLBACK_USER_ROLES: UserRole[] = ['super_admin', 'hr', 'staff']
@@ -205,6 +288,15 @@ function paletteColor(seed: string) {
 }
 
 export function mapBackendUser(user: BackendUser): User {
+  const accessScopes = Array.isArray(user.access_scopes)
+    ? user.access_scopes.map((scope) => ({
+        companyId: String(scope.company_id ?? scope.companyId ?? '*'),
+        unitId: (scope.unit_id ?? scope.unitId) as string | undefined,
+        workLocations: (scope.work_locations ?? scope.workLocations) as string[] | undefined,
+        permissions: scope.permissions as User['permissions'],
+      }))
+    : undefined
+
   return {
     id: user.id,
     name: user.name,
@@ -214,6 +306,17 @@ export function mapBackendUser(user: BackendUser): User {
     phone: user.phone ?? undefined,
     is_active: user.is_active ?? true,
     categories: user.category_ids ?? [],
+    job_title: user.job_title ?? undefined,
+    company_id: user.company_id ?? undefined,
+    unit_id: user.unit_id ?? undefined,
+    work_location: user.work_location ?? undefined,
+    date_of_birth: user.date_of_birth ?? undefined,
+    hire_date: user.hire_date ?? undefined,
+    employment_type: user.employment_type ?? undefined,
+    manager_id: user.manager_id ?? undefined,
+    promotion_history: user.promotion_history,
+    terminated_at: user.terminated_at ?? undefined,
+    access_scopes: accessScopes,
     created_at: user.created_at ?? new Date().toISOString(),
   }
 }
@@ -230,15 +333,24 @@ export function mapBackendWebsite(website: BackendWebsite): Website {
   }
 }
 
+function mapCategoryAudience(audience: string | undefined): Category['audience'] {
+  if (audience === 'external') return 'external'
+  if (audience === 'internal') return 'internal'
+  if (audience === 'public') return 'public'
+  return 'both'
+}
+
 export function mapBackendCategory(category: BackendCategory): Category {
   return {
     id: category.id,
     name: category.name,
     slug: slugify(category.name),
     color: paletteColor(category.id || category.name),
-    audience: 'public',
+    audience: mapCategoryAudience(category.audience),
     default_assignee_id: category.default_assignee_id ?? null,
     description: category.description,
+    keywords: category.keywords,
+    is_active: category.is_active,
   }
 }
 
@@ -374,24 +486,23 @@ export function mapBackendMessage(
           name: message.category_id || 'Uncategorized',
         }
 
-  const website = message.website
-    ? {
-        id: message.website.id,
-        name: message.website.name,
-        domain: message.website.domain,
-        color: findById(references.websites, message.website.id)?.color,
-      }
-    : {
-        id: message.website_id,
-        name: message.website_id,
-        color: findById(references.websites, message.website_id)?.color,
-      }
+  const websiteId = message.website?.id ?? message.website_id ?? message.source_type ?? 'unknown'
+  const websiteName =
+    message.website?.name ??
+    (message.source_type === 'internal'
+      ? 'Internal Request'
+      : message.source_type === 'external'
+        ? 'External Follow-up'
+        : websiteId)
+  const website = {
+    id: websiteId,
+    name: websiteName,
+    domain: message.website?.domain,
+    color: findById(references.websites, websiteId)?.color,
+  }
 
   const responses = message.responses?.map((item) => mapBackendResponse(item, references))
   const notes = message.notes?.map((item) => mapBackendNote(item, references))
-  const events = (message.events || message.event_history || []).map((item) =>
-    mapBackendEvent(item, references)
-  )
   const resolvedAt = message.resolved_at || (message.status === 'resolved' ? message.updated_at : undefined)
   const isOverdue =
     message.is_overdue ??
@@ -404,7 +515,7 @@ export function mapBackendMessage(
 
   return {
     id: message.id,
-    website_id: message.website_id,
+    website_id: message.website_id ?? website.id,
     website,
     sender_name: message.sender_name,
     sender_email: message.sender_email,
@@ -413,7 +524,17 @@ export function mapBackendMessage(
     body: message.body,
     category_id: message.category_id || category.id,
     category,
-    source_type: 'public',
+    source_type: (message.source_type as Message['source_type']) ?? 'public',
+    requester_id: message.requester_id,
+    source_company_id: message.source_company_id,
+    source_work_location: message.source_work_location,
+    source_unit_id: message.source_unit_id,
+    source_unit_name: message.source_unit_name,
+    target_unit_id: message.target_unit_id,
+    target_unit_name: message.target_unit_name,
+    external_organization: message.external_organization ?? message.organization_name,
+    external_contact_name: message.external_contact_name ?? message.contact_name,
+    external_contact_email: message.external_contact_email ?? message.contact_email,
     status: message.status,
     assigned_to: mapAssignedUser(message.assigned_to, references),
     assigned_by: mapActor(message.assigned_by, references),
@@ -493,6 +614,39 @@ export function mapBackendAuditLog(log: BackendAuditLog): AuditLog {
   }
 }
 
+export function mapBackendTerminationRequest(
+  request: BackendTerminationRequest,
+  staffDirectory: User[] = []
+): StaffTerminationRequest {
+  const staff = findById(staffDirectory, request.staff_id)
+  const status =
+    request.status === 'pending_executive' || request.status === 'approved' || request.status === 'rejected'
+      ? request.status
+      : 'pending_hr'
+  const now = new Date().toISOString()
+
+  return {
+    id: request.id,
+    staff_id: request.staff_id,
+    staff_name: request.staff_name || staff?.name || request.staff_id,
+    company_id: request.company_id || staff?.company_id || '',
+    unit_id: request.unit_id || staff?.unit_id,
+    work_location: request.work_location || staff?.work_location,
+    reason: request.reason || '',
+    requested_by: request.requested_by || request.staff_id,
+    requester_name: request.requester_name || staff?.name || request.requested_by || request.staff_id,
+    status: status as StaffTerminationRequest['status'],
+    approvals: Array.isArray(request.approvals)
+      ? (request.approvals as StaffTerminationRequest['approvals'])
+      : [],
+    created_at: request.created_at || now,
+    updated_at: request.updated_at || request.created_at || now,
+    completed_at: request.completed_at,
+    letter_text: request.letter_text,
+    email_status: request.email_status as StaffTerminationRequest['email_status'],
+  }
+}
+
 export function mapBackendMonitoringOverview(
   overview: BackendMonitoringOverview,
   websites: Website[] = [],
@@ -502,6 +656,7 @@ export function mapBackendMonitoringOverview(
   const statusEntries = Object.entries(byStatus)
   const totalFromStatuses = statusEntries.reduce((sum, [, count]) => sum + (count || 0), 0)
   const total =
+    overview.total ||
     totalFromStatuses ||
     (overview.unassigned || 0) +
       (overview.assigned || 0) +
@@ -532,11 +687,15 @@ export function mapBackendMonitoringOverview(
     total_messages_trend: 0,
     unassigned_messages: overview.unassigned || byStatus.new || 0,
     assigned_messages: overview.assigned || byStatus.assigned || 0,
-    in_progress_messages: byStatus.in_progress || overview.awaiting_response || 0,
-    resolved_messages: overview.resolved || byStatus.resolved || 0,
+    in_progress_messages:
+      byStatus.in_progress || overview.in_progress || overview.awaiting_response || 0,
+    resolved_messages: overview.resolved || byStatus.resolved || byStatus.closed || 0,
     overdue_messages: overview.overdue || 0,
-    avg_response_time_hours: 0,
-    sla_compliance_rate: total ? Math.round(((byStatus.resolved || overview.resolved || 0) / total) * 1000) / 10 : 0,
+    avg_response_time_hours:
+      overview.avg_response_time_hours ?? overview.average_first_response_hours ?? 0,
+    sla_compliance_rate:
+      overview.sla_compliance_rate ??
+      (total ? Math.round(((byStatus.resolved || overview.resolved || 0) / total) * 1000) / 10 : 0),
     counts_by_website: Object.entries(overview.by_website || {}).map(([websiteId, count]) => {
       const website = findById(websites, websiteId)
       return {
@@ -563,22 +722,146 @@ export function mapBackendMonitoringOverview(
   }
 }
 
+export function mapBackendMessageStats(stats: BackendMessageStats): MessageStats {
+  const byStatus = stats.by_status || {}
+  const total =
+    stats.total ??
+    Object.values(byStatus).reduce((sum, count) => sum + (count || 0), 0)
+  return {
+    total,
+    by_status: byStatus,
+    by_category: stats.by_category || {},
+    by_website: stats.by_website || {},
+    overdue: stats.overdue ?? 0,
+    average_first_response_hours:
+      stats.average_first_response_hours ?? stats.avg_first_response_hours ?? null,
+    average_resolution_hours:
+      stats.average_resolution_hours ?? stats.avg_resolution_hours ?? null,
+  }
+}
+
 export function mapBackendMeDashboard(dashboard: BackendMeDashboard) {
-  const assigned = dashboard.assigned || 0
-  const inProgress = dashboard.in_progress || 0
-  const resolved = dashboard.resolved || 0
-  const total = assigned + inProgress + resolved
+  const summary = dashboard.summary
+  const assigned = summary?.assigned ?? dashboard.assigned ?? 0
+  const inProgress = summary?.in_progress ?? dashboard.in_progress ?? 0
+  const resolved = summary?.resolved ?? dashboard.resolved ?? 0
+  const total = summary?.total ?? assigned + inProgress + resolved
   return {
     summary: {
       assigned,
       in_progress: inProgress,
       resolved,
-      overdue: dashboard.overdue || 0,
+      overdue: summary?.overdue ?? dashboard.overdue ?? 0,
       total,
-      avg_response_time_hours: dashboard.average_first_response_hours ?? 0,
-      resolution_rate: total ? Math.round((resolved / total) * 100) : 100,
+      avg_response_time_hours:
+        summary?.avg_response_time_hours ??
+        summary?.average_first_response_hours ??
+        dashboard.average_first_response_hours ??
+        0,
+      resolution_rate:
+        summary?.resolution_rate ?? (total ? Math.round((resolved / total) * 100) : 100),
     },
     messages: [] as Message[],
     responses: [] as MessageResponse[],
+  }
+}
+
+export interface BackendGroupEntity {
+  id: string
+  name?: string
+  type?: string
+  sector?: string
+  status?: string
+  is_active?: boolean
+  domains?: string[]
+  locations?: string[]
+  description?: string
+  operating_areas?: string[]
+  operatingAreas?: string[]
+  parent_id?: string | null
+  parentId?: string | null
+}
+
+export interface BackendOperationalWorkItem {
+  id: string
+  entity_id?: string
+  entityId?: string
+  title?: string
+  workstream?: string
+  summary?: string
+  status?: string
+  priority?: string
+  owner_id?: string | null
+  owner_name?: string | null
+  assignee_id?: string | null
+  assignee_name?: string | null
+  due_date?: string | null
+  dueDate?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export function mapBackendGroupEntity(entity: BackendGroupEntity): GroupEntity {
+  const type = (
+    entity.type === 'holding' || entity.type === 'subsidiary' || entity.type === 'operating_unit'
+      ? entity.type
+      : 'subsidiary'
+  ) as GroupEntityType
+  const status = (
+    entity.status === 'active' || entity.status === 'in_development' || entity.status === 'verify_status'
+      ? entity.status
+      : 'active'
+  ) as EntityOperationalStatus
+  const parentId = entity.parent_id ?? entity.parentId ?? undefined
+
+  return {
+    id: entity.id,
+    name: entity.name || entity.id,
+    type,
+    sector: entity.sector || '',
+    status,
+    domains: entity.domains || [],
+    locations: entity.locations,
+    description: entity.description || '',
+    operatingAreas: entity.operating_areas ?? entity.operatingAreas ?? [],
+    parentId,
+    is_active: entity.is_active,
+  }
+}
+
+export function mapBackendOperationalWorkItem(item: BackendOperationalWorkItem): OperationalWorkItem {
+  const status = (
+    item.status === 'in_progress' ||
+    item.status === 'needs_review' ||
+    item.status === 'blocked' ||
+    item.status === 'complete'
+      ? item.status
+      : 'planned'
+  ) as OperationalWorkStatus
+  const priority = (
+    item.priority === 'low' ||
+    item.priority === 'medium' ||
+    item.priority === 'high' ||
+    item.priority === 'urgent'
+      ? item.priority
+      : undefined
+  ) as OperationalWorkItem['priority']
+  const dueDate = item.due_date ?? item.dueDate ?? undefined
+
+  return {
+    id: item.id,
+    entityId: item.entity_id ?? item.entityId ?? '',
+    title: item.title || '',
+    workstream: item.workstream || '',
+    summary: item.summary || '',
+    status,
+    priority,
+    owner_id: item.owner_id ?? undefined,
+    owner_name: item.owner_name ?? undefined,
+    assignee_id: item.assignee_id ?? undefined,
+    assignee_name: item.assignee_name ?? undefined,
+    dueDate: dueDate || undefined,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
   }
 }

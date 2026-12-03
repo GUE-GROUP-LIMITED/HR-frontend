@@ -15,9 +15,11 @@ export interface GroupEntity {
   description: string
   operatingAreas: string[]
   parentId?: string
+  is_active?: boolean
 }
 
-export type OperationalWorkStatus = 'planned' | 'in_progress' | 'needs_review' | 'complete'
+export type OperationalWorkStatus = 'planned' | 'in_progress' | 'needs_review' | 'blocked' | 'complete'
+export type OperationalWorkPriority = 'low' | 'medium' | 'high' | 'urgent'
 
 export interface OperationalWorkItem {
   id: string
@@ -26,7 +28,14 @@ export interface OperationalWorkItem {
   workstream: string
   summary: string
   status: OperationalWorkStatus
+  priority?: OperationalWorkPriority
+  owner_id?: string
+  owner_name?: string
+  assignee_id?: string
+  assignee_name?: string
   dueDate?: string
+  created_at?: string
+  updated_at?: string
 }
 
 export type MeetingAudience = 'scoped_team' | 'company_managers_hq' | 'group_wide'
@@ -92,7 +101,7 @@ export interface StaffTerminationRequest {
   updated_at: string
   completed_at?: string
   letter_text?: string
-  email_status?: 'sent' | 'simulated'
+  email_status?: 'sent' | 'simulated' | 'queued'
 }
 
 export type PayrollSubmissionStatus =

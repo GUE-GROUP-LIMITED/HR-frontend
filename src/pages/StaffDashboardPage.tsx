@@ -23,7 +23,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { MessageDetailDrawer } from '@/components/inbox/MessageDetailDrawer'
 import { useStaggerFade } from '@/lib/gsap'
 import { getStatusConfig, timeAgo, formatDateTime } from '@/lib/utils'
-import { Message, MessageResponse } from '@/types'
+import { MessageResponse } from '@/types'
 
 export const StaffDashboardPage: React.FC = () => {
   const { currentUser, role } = useAuth()
@@ -33,23 +33,33 @@ export const StaffDashboardPage: React.FC = () => {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
 
   const { data: dashboardData, isLoading } = useQuery({
-    queryKey: ['staff', 'dashboard', currentUser.id],
-    queryFn: () => api.staff.getDashboard(currentUser.id),
+    queryKey: ['me', 'dashboard', currentUser.id],
+    queryFn: () => api.me.dashboard(currentUser),
+  })
+
+  const { data: messagesData, isLoading: isMessagesLoading } = useQuery({
+    queryKey: ['me', 'messages', currentUser.id, activeTab],
+    queryFn: () =>
+      api.me.messages(currentUser, {
+        status: activeTab,
+        limit: 50,
+      }),
+  })
+
+  const { data: responsesData } = useQuery({
+    queryKey: ['me', 'responses', currentUser.id],
+    queryFn: () => api.me.responses(currentUser, { limit: 20 }),
   })
 
   const { data: performance } = useQuery({
-    queryKey: ['staff', 'performance', currentUser.id],
-    queryFn: () => api.staff.getPerformance(currentUser),
+    queryKey: ['me', 'performance', currentUser.id],
+    queryFn: () => api.me.performance(currentUser),
   })
 
   const summary = dashboardData?.summary
-  const myMessages = dashboardData?.messages || []
-  const myResponses = dashboardData?.responses || []
-
-  const filteredMessages = myMessages.filter((m: Message) => {
-    if (activeTab === 'all') return true
-    return m.status === activeTab
-  })
+  const myMessages = messagesData?.data || []
+  const myResponses = responsesData?.data || []
+  const isLoadingMessages = isLoading || isMessagesLoading
 
   return (
     <div className="space-y-6">
@@ -176,17 +186,17 @@ export const StaffDashboardPage: React.FC = () => {
           </div>
 
           <Card className="border-slate-200/80 overflow-hidden">
-            {isLoading ? (
+            {isLoadingMessages ? (
               <div className="py-12 flex items-center justify-center">
                 <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin" />
               </div>
-            ) : filteredMessages.length === 0 ? (
+            ) : myMessages.length === 0 ? (
               <div className="py-12 text-center text-slate-400 text-xs">
                 No inquiries assigned to you matching this filter.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredMessages.map((msg: Message) => {
+                {myMessages.map((msg) => {
                   const statusConfig = getStatusConfig(msg.status)
                   return (
                     <div

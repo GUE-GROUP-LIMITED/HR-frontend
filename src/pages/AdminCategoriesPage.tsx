@@ -17,16 +17,15 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Dialog } from '@/components/ui/dialog'
 import { Category, CategoryAudience } from '@/types'
-import { useAuth } from '@/contexts/AuthContext'
 
 export const AdminCategoriesPage: React.FC = () => {
-  const { isBackendMode } = useAuth()
   const queryClient = useQueryClient()
   const [addModalOpen, setAddModalOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [defaultAssigneeId, setDefaultAssigneeId] = useState('')
   const [audience, setAudience] = useState<CategoryAudience>('both')
+  const [keywords, setKeywords] = useState('')
 
   const { data: categories, isLoading } = useQuery({
     queryKey: ['categories'],
@@ -46,6 +45,9 @@ export const AdminCategoriesPage: React.FC = () => {
         description,
         default_assignee_id: defaultAssigneeId || undefined,
         audience,
+        keywords: keywords.trim()
+          ? keywords.split(',').map((item) => item.trim()).filter(Boolean)
+          : undefined,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] })
@@ -54,6 +56,7 @@ export const AdminCategoriesPage: React.FC = () => {
       setDescription('')
       setDefaultAssigneeId('')
       setAudience('both')
+      setKeywords('')
     },
   })
 
@@ -112,6 +115,11 @@ export const AdminCategoriesPage: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">{cat.name}</h4>
                   <p className="text-xs text-slate-500 mt-0.5">{cat.description || 'Topic category'}</p>
+                  {cat.keywords?.length ? (
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Keywords: {cat.keywords.join(', ')}
+                    </p>
+                  ) : null}
                   <Badge variant="outline" className="mt-1 text-[9px] uppercase">
                     {cat.audience ?? 'both'}
                   </Badge>
@@ -190,35 +198,45 @@ export const AdminCategoriesPage: React.FC = () => {
             />
           </div>
 
-          {!isBackendMode && (
-            <>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Description
-                </label>
-                <Input
-                  placeholder="Journalists, interview requests, and brand assets"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
+          <>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Description
+              </label>
+              <Input
+                placeholder="Journalists, interview requests, and brand assets"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Available to
-                </label>
-                <select
-                  value={audience}
-                  onChange={(e) => setAudience(e.target.value as CategoryAudience)}
-                  className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="both">Public contacts and internal staff</option>
-                  <option value="public">Public contacts only</option>
-                  <option value="internal">Internal staff only</option>
-                </select>
-              </div>
-            </>
-          )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Available to
+              </label>
+              <select
+                value={audience}
+                onChange={(e) => setAudience(e.target.value as CategoryAudience)}
+                className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
+              >
+                <option value="both">Public contacts and internal staff</option>
+                <option value="public">Public contacts only</option>
+                <option value="internal">Internal staff only</option>
+                <option value="external">External organization requests only</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Keywords (optional)
+              </label>
+              <Input
+                placeholder="press, media, interview"
+                value={keywords}
+                onChange={(e) => setKeywords(e.target.value)}
+              />
+            </div>
+          </>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">

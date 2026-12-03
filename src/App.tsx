@@ -27,6 +27,7 @@ import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
 import { UserPermission } from '@/types'
 import { hasPermission } from '@/lib/access'
+import { OPERATIONS_BACKEND_ENABLED } from '@/services/api'
 import { useAuth } from '@/contexts/AuthContext'
 
 const PermissionPage: React.FC<{ permission: UserPermission; children: React.ReactNode }> = ({
@@ -109,11 +110,13 @@ const AppShell: React.FC = () => {
             <Route path="admin/audit-logs" element={
               <AdminPage><AuditLogsPage /></AdminPage>
             } />
+            {(!isBackendMode || OPERATIONS_BACKEND_ENABLED) && (
+              <Route path="operations" element={
+                <PermissionPage permission="view_operations"><GroupOperationsPage /></PermissionPage>
+              } />
+            )}
             {!isBackendMode && (
               <>
-                <Route path="operations" element={
-                  <PermissionPage permission="view_operations"><GroupOperationsPage /></PermissionPage>
-                } />
                 <Route path="operations/payroll" element={
                   <PermissionPage permission="view_payroll"><PayrollPage /></PermissionPage>
                 } />

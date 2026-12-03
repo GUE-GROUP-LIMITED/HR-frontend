@@ -47,6 +47,12 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
     enabled: !!messageId,
   })
 
+  const { data: responsesResult } = useQuery({
+    queryKey: ['message', messageId, 'responses', currentUser.id],
+    queryFn: () => (messageId ? api.messages.listResponses(messageId, currentUser) : null),
+    enabled: !!messageId,
+  })
+
   const { data: staffList } = useQuery({
     queryKey: ['staff'],
     queryFn: () => api.staff.list({ is_active: true }),
@@ -68,6 +74,7 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
     onSuccess: () => {
       setReplyBody('')
       queryClient.invalidateQueries({ queryKey: ['message', messageId] })
+      queryClient.invalidateQueries({ queryKey: ['message', messageId, 'responses'] })
       queryClient.invalidateQueries({ queryKey: ['messages'] })
       queryClient.invalidateQueries({ queryKey: ['monitoring'] })
     },
@@ -89,7 +96,7 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
 
   // Mutation: Assign staff
   const assignMutation = useMutation({
-    mutationFn: (staffId: string) =>
+    mutationFn: (staffId: string | null) =>
       api.messages.assign(messageId!, staffId, { id: currentUser.id, name: currentUser.name }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['message', messageId] })
@@ -130,7 +137,7 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
   if (!messageId) return null
 
   const message = data?.message
-  const responses = data?.responses || []
+  const responses = responsesResult?.data || data?.responses || []
   const notes = data?.notes || []
   const events = data?.events || []
   const statusConfig = message ? getStatusConfig(message.status) : null
@@ -227,7 +234,7 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
                 ) : (
                   <select
                     value={message.assigned_to?.id || ''}
-                    onChange={(e) => assignMutation.mutate(e.target.value)}
+                    onChange={(e) => assignMutation.mutate(e.target.value || null)}
                     className="w-full h-9 rounded-xl border border-slate-200 bg-white px-2.5 font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="">-- Unassigned --</option>
