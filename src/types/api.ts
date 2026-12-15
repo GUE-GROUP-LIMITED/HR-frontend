@@ -96,6 +96,8 @@ export interface UpdateStaffPayload {
   date_of_birth?: string
   hire_date?: string
   category_ids?: string[]
+  additional_roles?: string[]
+  role?: User['role']
   is_active?: boolean
 }
 

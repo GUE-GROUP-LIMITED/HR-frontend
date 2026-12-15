@@ -57,7 +57,9 @@ import {
 import {
   canManageStaffMember,
   canViewStaffMember,
+  canAssignScopedRole,
   hasScopedPermission,
+  scopedRoleAssignment,
   USER_ROLE_RANK,
 } from '@/lib/access'
 import { canApproveGroupPayroll } from '@/lib/payroll'
@@ -1015,7 +1017,7 @@ export class MockApiService {
           ? {
               ...seed,
               ...user,
-              job_title: user.job_title || seed.job_title,
+              job_title: user.job_title ?? seed.job_title,
               company_id: user.company_id || seed.company_id,
             }
           : seed
@@ -1037,7 +1039,9 @@ export class MockApiService {
         (s) =>
           s.name.toLowerCase().includes(q) ||
           s.email.toLowerCase().includes(q) ||
-          s.job_title?.toLowerCase().includes(q)
+          s.job_title?.toLowerCase().includes(q) ||
+          s.department?.toLowerCase().includes(q) ||
+          s.work_location?.toLowerCase().includes(q)
       )
     }
     if (filters?.department) {
@@ -1080,6 +1084,14 @@ export class MockApiService {
     if (!actor || !canManageStaffMember(actor, currentStaff)) {
       throw new Error('You do not have permission to edit this staff member')
     }
+    const allowedFields = [
+      'name', 'email', 'phone', 'department', 'job_title', 'company_id', 'unit_id',
+      'work_location', 'date_of_birth', 'hire_date', 'category_ids', 'additional_roles',
+      'role', 'is_active',
+    ]
+    if (Object.keys(payload).some((key) => !allowedFields.includes(key))) {
+      throw new Error('The staff update contains unsupported fields')
+    }
     if (
       payload.company_id !== undefined ||
       payload.unit_id !== undefined ||
@@ -1098,17 +1110,30 @@ export class MockApiService {
       throw new Error('Only HR can update date-of-birth and hire-date fields')
     }
 
-    const { category_ids, ...profile } = payload
+    const { category_ids, role, additional_roles, ...profile } = payload
+    if (role !== undefined && role !== currentStaff.role && !canAssignScopedRole(actor, currentStaff, role)) {
+      throw new Error('This access role cannot be assigned within your authority or the staff assignment is incomplete')
+    }
+    if (additional_roles !== undefined && (
+      !Array.isArray(additional_roles) ||
+      additional_roles.some((item) => typeof item !== 'string' || !item.trim()) ||
+      new Set(additional_roles.map((item) => item.trim().toLowerCase())).size !== additional_roles.length
+    )) {
+      throw new Error('Additional duties must be non-empty and unique')
+    }
     const updatedStaff = {
       ...currentStaff,
       ...profile,
       categories: category_ids ?? currentStaff.categories,
+      ...(additional_roles !== undefined && { additional_roles: additional_roles.map((item) => item.trim()) }),
+      ...(role !== undefined && role !== currentStaff.role && scopedRoleAssignment(currentStaff, role)),
     }
     if (!canManageStaffMember(actor, updatedStaff)) {
       throw new Error('The updated staff scope is outside your management authority')
     }
     users[index] = updatedStaff
     saveToStorage(STORAGE_KEYS.USERS, users)
+    window.dispatchEvent(new CustomEvent('gue:staff-updated', { detail: { userId: id } }))
     await this.logAudit(
       actor.id,
       actor.name,
@@ -1116,7 +1141,9 @@ export class MockApiService {
       'UPDATE_STAFF_PROFILE',
       'User',
       id,
-      { updated_fields: Object.keys(profile) }
+      { updated_fields: Object.keys(payload), ...(role && role !== currentStaff.role
+        ? { previous_role: currentStaff.role, new_role: role }
+        : {}) }
     )
     return users[index]
   }
@@ -1124,12 +1151,12 @@ export class MockApiService {
   private static async getManagementUsers(): Promise<User[]> {
     const storedUsers = await this.getUsers()
     const demoUsers = [
-      ...storedUsers,
       GROUP_HEAD_DEMO_USER,
       GROUP_OFFICE_PAYROLL_APPROVER,
       ...SUBSIDIARY_HEAD_DEMO_USERS,
       ...UNIT_HEAD_DEMO_USERS,
       ...PAYROLL_ENTRY_DEMO_USERS,
+      ...storedUsers,
     ]
     return [...new Map(demoUsers.map((user) => [user.id, user])).values()]
   }

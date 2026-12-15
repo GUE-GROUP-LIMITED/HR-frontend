@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { api } from '@/services/api'
 import { MockApiService } from '@/services/mockAdapter'
 import { INITIAL_USERS } from '@/services/mockData'
-import { canManageStaffMember } from '@/lib/access'
+import { canManageStaffMember, hasScopedPermission } from '@/lib/access'
 import {
   DEMO_PAYROLL_PERIOD,
   GROUP_HEAD_DEMO_USER,
@@ -269,6 +269,55 @@ describe('GUE HR API & Service Layer', () => {
     })
 
     describe('Workforce governance', () => {
+      it('updates and removes duties and topic assignments without granting access', async () => {
+        const staff = WORKBOOK_STAFF_DIRECTORY.find((user) => user.id === 'workbook-staff-13')!
+        const originalPermissions = staff.permissions
+        const updated = await api.staff.update(staff.id, {
+          additional_roles: ['Billing & Invoices', 'Customer Support'],
+          category_ids: ['c4'],
+        }, GROUP_HEAD_DEMO_USER)
+        expect(updated.additional_roles).toEqual(['Billing & Invoices', 'Customer Support'])
+        expect(updated.categories).toEqual(['c4'])
+        expect(updated.permissions).toEqual(originalPermissions)
+        expect((await api.staff.list()).find((user) => user.id === staff.id)?.additional_roles)
+          .toEqual(updated.additional_roles)
+        const removed = await api.staff.update(staff.id, {
+          additional_roles: [],
+          category_ids: [],
+        }, GROUP_HEAD_DEMO_USER)
+        expect(removed.additional_roles).toEqual([])
+        expect(removed.categories).toEqual([])
+        await expect(api.staff.update(staff.id, {
+          additional_roles: ['Support', ' support '],
+        }, GROUP_HEAD_DEMO_USER)).rejects.toThrow('non-empty and unique')
+      })
+
+      it('limits role changes by rank and location and replaces old permissions', async () => {
+        const staff = WORKBOOK_STAFF_DIRECTORY.find((user) => user.id === 'workbook-staff-13')!
+        const updated = await api.staff.update(staff.id, { role: 'branch_manager' }, GROUP_HEAD_DEMO_USER)
+        expect(updated.role).toBe('branch_manager')
+        expect(updated.permissions).not.toContain('prepare_payroll')
+        expect(hasScopedPermission(updated, 'view_staff', staff.company_id!, staff.unit_id, staff.work_location)).toBe(true)
+        expect(hasScopedPermission(updated, 'view_staff', staff.company_id!, staff.unit_id, 'Other branch')).toBe(false)
+        expect((await api.staff.list()).find((user) => user.id === staff.id)?.role).toBe('branch_manager')
+        const demoted = await api.staff.update(staff.id, { role: 'staff' }, GROUP_HEAD_DEMO_USER)
+        expect(demoted.permissions).toEqual([])
+        expect(hasScopedPermission(demoted, 'view_staff', staff.company_id!, staff.unit_id, staff.work_location)).toBe(false)
+        await expect(api.staff.update(staff.id, { role: 'group_head' }, GROUP_HEAD_DEMO_USER))
+          .rejects.toThrow('access role cannot be assigned')
+        await expect(api.staff.update(staff.id, { role: 'hr' }, GROUP_HEAD_DEMO_USER))
+          .rejects.toThrow('access role cannot be assigned')
+        const branchManager = WORKBOOK_ROLE_DEMO_USERS.find((user) => user.role === 'branch_manager')!
+        const subordinate = WORKBOOK_STAFF_DIRECTORY.find((user) =>
+          user.role === 'staff' && canManageStaffMember(branchManager, user)
+        )!
+        await expect(api.staff.update(subordinate.id, { role: 'branch_manager' }, branchManager))
+          .rejects.toThrow('access role cannot be assigned')
+        const forgedUpdate = { name: staff.name, permissions: ['manage_staff'] }
+        await expect(api.staff.update(staff.id, forgedUpdate, GROUP_HEAD_DEMO_USER))
+          .rejects.toThrow('unsupported fields')
+      })
+
       it('limits profile edits to managers in scope and reserves personal dates for HR', async () => {
         const manager = WORKBOOK_ROLE_DEMO_USERS.find((user) => user.role === 'branch_manager')!
         const staff = WORKBOOK_STAFF_DIRECTORY.find(

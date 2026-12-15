@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
 import { Dialog } from '@/components/ui/dialog'
-import { User } from '@/types'
+import { User, UserRole } from '@/types'
 import {
   CreateStaffPayload,
   StaffTerminationDecision,
@@ -24,7 +24,14 @@ import {
   UpdateStaffPayload,
 } from '@/types/api'
 import { GROUP_DEPARTMENTS, GROUP_ENTITIES, WORKBOOK_STAFF_DIRECTORY } from '@/services/operationsData'
-import { canManageStaffMember, canViewStaffMember, hasPermission, hasScopedPermission } from '@/lib/access'
+import {
+  ASSIGNABLE_SCOPED_ROLES,
+  canAssignScopedRole,
+  canManageStaffMember,
+  canViewStaffMember,
+  hasPermission,
+  hasScopedPermission,
+} from '@/lib/access'
 import { useAuth } from '@/contexts/AuthContext'
 import { StaffTerminationRequest } from '@/types/operations'
 
@@ -45,10 +52,12 @@ export const StaffManagementPage: React.FC = () => {
   const [search, setSearch] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [detailStaffId, setDetailStaffId] = useState<string | null>(null)
   const [staffAction, setStaffAction] = useState<{ staff: User; action: StaffAction } | null>(null)
   const [actionNotice, setActionNotice] = useState('')
   const [actionError, setActionError] = useState('')
   const [editValues, setEditValues] = useState<UpdateStaffPayload>({})
+  const [additionalDuties, setAdditionalDuties] = useState('')
   const [transferValues, setTransferValues] = useState({
     unit_id: '',
     work_location: '',
@@ -72,7 +81,7 @@ export const StaffManagementPage: React.FC = () => {
   const [jobTitle, setJobTitle] = useState('')
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
 
-  const { data: staffList, isLoading } = useQuery({
+  const { data: staffList, isLoading, error: staffError } = useQuery({
     queryKey: ['staff', { search, departmentFilter }],
     queryFn: () =>
       api.staff.list({
@@ -81,7 +90,7 @@ export const StaffManagementPage: React.FC = () => {
       }),
   })
 
-  const { data: categories } = useQuery({
+  const { data: categories, error: categoriesError } = useQuery({
     queryKey: ['categories'],
     queryFn: () => api.categories.list(),
   })
@@ -99,7 +108,7 @@ export const StaffManagementPage: React.FC = () => {
   })
 
   const searchText = search.trim().toLowerCase()
-  const workbookStaffList = isBackendMode ? [] : WORKBOOK_STAFF_DIRECTORY.filter((staff) => {
+  const directoryStaff = (staffList ?? []).filter((staff) => {
     if (!canViewStaffMember(currentUser, staff)) return false
     const matchesDepartment =
       departmentFilter === 'all' || staff.department === departmentFilter
@@ -110,12 +119,7 @@ export const StaffManagementPage: React.FC = () => {
 
     return matchesDepartment && matchesSearch
   })
-  const directoryStaff = [...new Map(
-    [
-      ...workbookStaffList,
-      ...(staffList ?? []).filter((staff) => canViewStaffMember(currentUser, staff)),
-    ].map((staff) => [staff.id, staff])
-  ).values()]
+  const detailStaff = directoryStaff.find((staff) => staff.id === detailStaffId)
   const canManageAnyVisibleStaff = directoryStaff.some((staff) =>
     canManageStaffMember(currentUser, staff)
   )
@@ -211,16 +215,20 @@ export const StaffManagementPage: React.FC = () => {
     setActionNotice('')
     setActionError('')
     setStaffAction({ action, staff })
+    setDetailStaffId(null)
     setEditValues({
       name: staff.name,
       email: staff.email,
       phone: staff.phone,
       department: staff.department,
       job_title: staff.job_title,
+      role: staff.role,
+      category_ids: staff.categories ?? [],
       ...(currentUser.role === 'hr' || currentUser.role === 'super_admin'
         ? { date_of_birth: staff.date_of_birth, hire_date: staff.hire_date }
         : {}),
     })
+    setAdditionalDuties((staff.additional_roles ?? []).join('\n'))
     setTransferValues({
       unit_id: staff.unit_id || staff.company_id || '',
       work_location: staff.work_location || '',
@@ -266,7 +274,15 @@ export const StaffManagementPage: React.FC = () => {
     const { staff, action } = staffAction
 
     if (action === 'edit') {
-      updateStaffMutation.mutate({ id: staff.id, payload: editValues })
+      const { role, ...profile } = editValues
+      updateStaffMutation.mutate({
+        id: staff.id,
+        payload: {
+          ...profile,
+          additional_roles: additionalDuties.split('\n').map((item) => item.trim()).filter(Boolean),
+          ...(role !== staff.role ? { role } : {}),
+        },
+      })
     } else if (action === 'transfer') {
       const destination = GROUP_ENTITIES.find((entity) =>
         entity.id === transferValues.unit_id &&
@@ -447,6 +463,8 @@ export const StaffManagementPage: React.FC = () => {
           <div className="py-16 flex items-center justify-center">
             <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin" />
           </div>
+        ) : staffError ? (
+          <p role="alert" className="p-6 text-sm text-red-700">Unable to load staff records.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -474,7 +492,10 @@ export const StaffManagementPage: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <Avatar src={staff.avatar} fallback={staff.name} size="md" />
                           <div>
-                            <span className="font-bold text-slate-900 block">{staff.name}</span>
+                            <button type="button" onClick={() => setDetailStaffId(staff.id)}
+                              className="block text-left font-bold text-emerald-700 hover:underline">
+                              {staff.name}
+                            </button>
                             <span className="text-[11px] text-slate-400 block">{staff.email}</span>
                             {staff.phone && (
                               <span className="text-[10px] text-slate-400 block">{staff.phone}</span>
@@ -584,6 +605,59 @@ export const StaffManagementPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <Dialog
+        open={Boolean(detailStaff)}
+        onClose={() => setDetailStaffId(null)}
+        title="Staff details"
+        description={detailStaff?.name}
+        maxWidth="lg"
+      >
+        {detailStaff && (
+          <div className="space-y-4 text-sm">
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {[
+                ['Email', detailStaff.email],
+                ['Phone', detailStaff.phone || 'Not provided'],
+                ['Job title', detailStaff.job_title || 'Not provided'],
+                ['Department', detailStaff.department || 'Not provided'],
+                ['Company', GROUP_ENTITIES.find((entity) => entity.id === detailStaff.company_id)?.name || detailStaff.company_id || 'Not provided'],
+                ['Unit', GROUP_ENTITIES.find((entity) => entity.id === detailStaff.unit_id)?.name || detailStaff.unit_id || 'Not provided'],
+                ['Location', detailStaff.work_location || 'Not provided'],
+                ['Access role', detailStaff.role.replaceAll('_', ' ')],
+                ['Status', detailStaff.is_active ? 'Active' : 'Deactivated'],
+                ['Additional duties', detailStaff.additional_roles?.join(', ') || 'None'],
+                ['Topics handled', detailStaff.categories?.map((id) => categories?.find((category) => category.id === id)?.name || id).join(', ') || 'None'],
+                ...((currentUser.role === 'hr' || currentUser.role === 'super_admin') ? [
+                  ['Date of birth', detailStaff.date_of_birth || 'Not provided'],
+                  ['Hire date', detailStaff.hire_date || 'Not provided'],
+                ] : []),
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs font-semibold text-slate-500">{label}</dt>
+                  <dd className="mt-1 text-slate-900">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {canManageStaffMember(currentUser, detailStaff) ? (
+              <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                <Button type="button" onClick={() => openStaffAction('edit', detailStaff)}>Update information</Button>
+                {detailStaff.is_active && (
+                  <>
+                    <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
+                    <Button type="button" variant="outline" onClick={() => openStaffAction('promote', detailStaff)}>Promote</Button>
+                    {detailStaff.role !== 'super_admin' && (
+                      <Button type="button" variant="outline" onClick={() => openStaffAction('terminate', detailStaff)}>Request termination</Button>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">You can view this profile but cannot update it.</p>
+            )}
+          </div>
+        )}
+      </Dialog>
 
       {/* Add Staff Modal Dialog */}
       <Dialog
@@ -745,7 +819,50 @@ export const StaffManagementPage: React.FC = () => {
                     } />
                   </label>
                 )}
+                {!isBackendMode && (
+                  <>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Access role
+                      <select value={editValues.role ?? staffAction.staff.role} onChange={(event) =>
+                        setEditValues((value) => ({ ...value, role: event.target.value as UserRole }))
+                      } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value={staffAction.staff.role}>{staffAction.staff.role.replaceAll('_', ' ')} (current)</option>
+                        {ASSIGNABLE_SCOPED_ROLES.filter((role) =>
+                          role !== staffAction.staff.role && canAssignScopedRole(currentUser, staffAction.staff, role)
+                        ).map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
+                      </select>
+                    </label>
+                    <p className="text-xs text-slate-500">
+                      Changing access replaces custom permissions and scopes with the selected role defaults limited to this employee’s company, unit and location. Workflows that cannot verify a location are unavailable. Global roles and broader scopes require a separate authorization process.
+                    </p>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Additional duties (one per line)
+                      <textarea value={additionalDuties} onChange={(event) => setAdditionalDuties(event.target.value)}
+                        className="mt-1 min-h-20 w-full rounded-xl border border-slate-200 p-3 text-xs" />
+                      <span className="mt-1 block font-normal text-slate-500">These labels do not change system permissions.</span>
+                    </label>
+                    <fieldset className="space-y-2">
+                      <legend className="text-xs font-semibold text-slate-700">Topics handled</legend>
+                      {categoriesError && <p role="alert" className="text-xs text-red-700">Unable to load topics; existing assignments will be retained.</p>}
+                      <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
+                        {categories?.map((category) => (
+                          <label key={category.id} className="flex items-center gap-2 text-xs text-slate-600">
+                            <input type="checkbox" checked={(editValues.category_ids ?? []).includes(category.id)}
+                              onChange={(event) => setEditValues((value) => ({
+                                ...value,
+                                category_ids: event.target.checked
+                                  ? [...(value.category_ids ?? []), category.id]
+                                  : (value.category_ids ?? []).filter((id) => id !== category.id),
+                              }))} />
+                            {category.name}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </>
+                )}
                 {!isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-semibold text-slate-700">
                       Date of birth (HR only)
