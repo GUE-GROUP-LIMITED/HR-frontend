@@ -762,11 +762,30 @@ export const api = {
     },
     requestTermination: async (id: string, reason: string, actor: User) => {
       if (USE_MOCK_API) return MockApiService.requestStaffTermination(id, reason, actor)
-      throw new Error('Termination requests are not part of the HR Contact Hub API')
+      const response = await apiClient.post(`/staff/${id}/termination-requests`, { reason })
+      return response.data.data
     },
     listTerminationRequests: async (viewer: User): Promise<StaffTerminationRequest[]> => {
       if (USE_MOCK_API) return MockApiService.getTerminationRequests(viewer)
-      return []
+      const response = await apiClient.get('/staff/termination-requests')
+      return (response.data.data as unknown[]).map((item) => {
+        const raw = item as Record<string, unknown>
+        const status = raw.status as string
+        return {
+          id: String(raw.id),
+          staff_id: String(raw.staff_id),
+          staff_name: String(raw.staff_id),
+          company_id: '',
+          reason: String(raw.reason ?? ''),
+          status: status === 'pending' ? 'pending_hr' : status === 'approved' ? 'approved' : 'rejected',
+          requested_by: String(raw.requested_by ?? ''),
+          requester_name: String(raw.requested_by ?? ''),
+          approvals: [],
+          created_at: String(raw.requested_at ?? raw.created_at ?? new Date().toISOString()),
+          updated_at: String(raw.decided_at ?? raw.updated_at ?? raw.requested_at ?? new Date().toISOString()),
+          completed_at: raw.decided_at ? String(raw.decided_at) : undefined,
+        } as StaffTerminationRequest
+      })
     },
     decideTermination: async (
       id: string,
@@ -774,7 +793,21 @@ export const api = {
       actor: User
     ): Promise<StaffTerminationRequest> => {
       if (USE_MOCK_API) return MockApiService.decideStaffTermination(id, decision, actor)
-      throw new Error('Termination approvals are not part of the HR Contact Hub API')
+      const response = await apiClient.post(`/staff/termination-requests/${id}/decision`, decision)
+      const raw = response.data.data as Record<string, unknown>
+      return {
+        id: String(raw.id),
+        staff_id: String(raw.staff_id),
+        staff_name: String(raw.staff_id),
+        company_id: '',
+        reason: '',
+        status: raw.status === 'approved' ? 'approved' : 'rejected',
+        requested_by: '',
+        requester_name: '',
+        approvals: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as StaffTerminationRequest
     },
     promote: async (
       id: string,
@@ -782,7 +815,8 @@ export const api = {
       actor: User
     ): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.promoteStaff(id, payload, actor)
-      throw new Error('Promotions are not part of the HR Contact Hub API')
+      const response = await apiClient.post(`/staff/${id}/promote`, payload)
+      return mapBackendUser(response.data.data.staff as BackendUser)
     },
     getDashboard: async (staffId: string) => {
       if (USE_MOCK_API) return MockApiService.getStaffDashboard(staffId)

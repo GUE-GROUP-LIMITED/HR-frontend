@@ -305,7 +305,9 @@ export const StaffManagementPage: React.FC = () => {
   const { data: terminationRequests } = useQuery({
     queryKey: ['staff-termination-requests', currentUser.id],
     queryFn: () => api.staff.listTerminationRequests(currentUser),
-    enabled: !isBackendMode,
+    enabled: isBackendMode
+      ? currentUser.role === 'hr' || currentUser.role === 'super_admin'
+      : true,
   })
 
   const searchText = search.trim().toLowerCase()
@@ -431,7 +433,9 @@ export const StaffManagementPage: React.FC = () => {
     onSuccess: (staff) => {
       refreshStaff()
       setStaffAction(null)
-      setActionNotice(`${staff.name}'s promotion was recorded.`)
+      setActionNotice(isBackendMode
+        ? `${staff.name}'s promotion was recorded. The notice is queued for email delivery.`
+        : `${staff.name}'s promotion was recorded.`)
       setActionError('')
     },
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to record promotion.'),
@@ -456,7 +460,9 @@ export const StaffManagementPage: React.FC = () => {
       refreshStaff()
       setActionNotice(
         request.status === 'approved'
-          ? 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.'
+          ? (isBackendMode
+            ? 'Termination approved. Staff access has been deactivated.'
+            : 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.')
           : request.status === 'pending_executive'
             ? 'HR review completed. Executive approval is now required.'
             : 'Termination request was declined.'
@@ -879,9 +885,23 @@ export const StaffManagementPage: React.FC = () => {
                             <Pencil className="h-3 w-3" /> Edit
                           </Button>
                           {staff.is_active && (!isBackendMode || staff.role === 'staff' || currentUser.role === 'super_admin') && (
-                            <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
-                              <ArrowRightLeft className="h-3 w-3" /> Transfer
-                            </Button>
+                            <>
+                              <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
+                                <ArrowRightLeft className="h-3 w-3" /> Transfer
+                              </Button>
+                              {isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                                <>
+                                  <Button variant="outline" size="sm" onClick={() => openStaffAction('promote', staff)} className="h-8 gap-1 text-[10px]">
+                                    <Award className="h-3 w-3" /> Promote
+                                  </Button>
+                                  {staff.role !== 'super_admin' && (
+                                    <Button variant="outline" size="sm" onClick={() => openStaffAction('terminate', staff)} className="h-8 gap-1 text-[10px]">
+                                      <UserRoundX className="h-3 w-3" /> Terminate
+                                    </Button>
+                                  )}
+                                </>
+                              )}
+                            </>
                           )}
                           {staff.is_active && !isBackendMode && (
                             <>
@@ -1028,7 +1048,17 @@ export const StaffManagementPage: React.FC = () => {
                   }}>{detailStaff.is_active ? 'Deactivate access' : 'Activate access'}</Button>
                 )}
                 {detailStaff.is_active && (!isBackendMode || detailStaff.role === 'staff' || currentUser.role === 'super_admin') && (
-                  <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
+                  <>
+                    <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
+                    {isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                      <>
+                        <Button type="button" variant="outline" onClick={() => openStaffAction('promote', detailStaff)}>Promote</Button>
+                        {detailStaff.role !== 'super_admin' && (
+                          <Button type="button" variant="outline" onClick={() => openStaffAction('terminate', detailStaff)}>Terminate</Button>
+                        )}
+                      </>
+                    )}
+                  </>
                 )}
                 {detailStaff.is_active && !isBackendMode && (
                   <>

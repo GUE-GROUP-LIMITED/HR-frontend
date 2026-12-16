@@ -174,6 +174,32 @@ describe('Live staff API payloads', () => {
     expect(result).toMatchObject({ staff: { id: 's1', name: 'Employee' }, email_status: 'queued' })
   })
 
+  it('posts promotions and termination decisions to the live staff lifecycle routes', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const post = vi.spyOn(apiClient, 'post')
+      .mockResolvedValueOnce({ data: { data: {
+        staff: { id: 's1', name: 'Employee', email: 'employee@example.test', role: 'staff', is_active: true,
+          job_title: 'Senior Officer' },
+      } } })
+      .mockResolvedValueOnce({ data: { data: { id: 't1', staff_id: 's1', status: 'approved' } } })
+    const user = {
+      id: 'hr', name: 'HR', email: 'hr@example.test', role: 'hr' as const,
+      is_active: true, created_at: '2026-01-01',
+    }
+    await api.staff.promote('s1', {
+      new_job_title: 'Senior Officer', effective_date: '2026-01-01', reason: 'Performance',
+    }, user)
+    await api.staff.decideTermination('t1', { decision: 'approved', note: 'Approved' }, user)
+    expect(post).toHaveBeenNthCalledWith(1, '/staff/s1/promote', {
+      new_job_title: 'Senior Officer', effective_date: '2026-01-01', reason: 'Performance',
+    })
+    expect(post).toHaveBeenNthCalledWith(2, '/staff/termination-requests/t1/decision', {
+      decision: 'approved', note: 'Approved',
+    })
+  })
+
   it('sends an expected role when changing a user access role', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
