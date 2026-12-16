@@ -35,7 +35,7 @@ import {
   StaffPerformanceSummary,
   DashboardOverviewStats,
 } from '@/types'
-import { StaffMeeting, StaffTerminationRequest } from '@/types/operations'
+import { LiveOperationStatus, LiveOperationWorkItem, StaffMeeting, StaffTerminationRequest } from '@/types/operations'
 import { PayrollPeriod } from '@/types/operations'
 import {
   CandidateApplication,
@@ -428,6 +428,50 @@ export const api = {
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createExternalRequest(payload, requester)
       throw new Error('External requests are not part of the HR Contact Hub API')
+    },
+  },
+
+  operations: {
+    list: async (): Promise<LiveOperationWorkItem[]> => {
+      const items: LiveOperationWorkItem[] = []
+      const seen = new Set<string>()
+      for (let page = 1; ; page += 1) {
+        const response = await apiClient.get('/operations/work-items', { params: { page, limit: 100 } })
+        const { data, meta } = response.data
+        if (!Array.isArray(data) || !Number.isInteger(meta?.total) || meta.total < 0) {
+          throw new Error('The server returned an invalid operations list')
+        }
+        for (const item of data as LiveOperationWorkItem[]) {
+          if (typeof item.id !== 'string' || seen.has(item.id)) {
+            throw new Error('Operations changed while loading; try again')
+          }
+          seen.add(item.id)
+          items.push(item)
+        }
+        if (items.length >= meta.total) return items
+        if (!data.length) throw new Error('Operations pagination returned an incomplete result')
+      }
+    },
+    create: async (payload: {
+      entity_id: string
+      title: string
+      workstream: string
+      description: string
+      due_at: string | null
+    }): Promise<LiveOperationWorkItem> => {
+      const response = await apiClient.post('/operations/work-items', payload)
+      return response.data.data
+    },
+    updateStatus: async (
+      id: string,
+      status: LiveOperationStatus,
+      expectedStatus: LiveOperationStatus
+    ): Promise<LiveOperationWorkItem> => {
+      const response = await apiClient.patch(`/operations/work-items/${id}`, {
+        status,
+        expected_status: expectedStatus,
+      })
+      return response.data.data
     },
   },
 

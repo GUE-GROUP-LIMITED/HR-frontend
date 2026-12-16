@@ -42,7 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
   const navigate = useNavigate()
   const canAccessPayroll = !isBackendMode && hasPermission(currentUser, 'view_payroll')
   const canAccessStaff = hasPermission(currentUser, 'view_staff')
-  const canAccessOperations = !isBackendMode && hasPermission(currentUser, 'view_operations')
+  const canAccessOperations = hasPermission(currentUser, 'view_operations')
   const canAccessMonitoring = hasPermission(currentUser, 'view_monitoring')
   const { data: posDashboard } = useQuery({
     queryKey: ['pos-dashboard', currentUser.id],

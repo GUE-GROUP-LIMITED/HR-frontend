@@ -24,6 +24,8 @@ The GUE Educational Skills Training Centre is modeled as an operating unit of GU
 
 The **Group Operations** page provides synthetic work-queue examples for cyber and IT services, education, engineering, farming, manufacturing, mobility, financial inclusion, and realty. Status changes and new work items are held in page memory and reset on reload.
 
+In backend mode, Super Admins instead see a persistent Firestore work queue without the demo examples. Companies and units come from the organization directory; work items and status updates are audited. This queue does not connect to subsidiary systems or process banking transactions. Other scoped operations roles remain demo-only.
+
 The **Staff Management** directory includes the employee names, job descriptions, and departments from the supplied workbook as development data. Its department filter retains existing roster labels and offers shared functions plus areas relevant to the group's subsidiaries, including Operations, Administration, Finance, Agency Banking, Marketing, Training, IT & Cybersecurity, Engineering, Education, Agriculture, Mobility, Real Estate, and Industrial Parks. These records are read-only references in the demo; payroll account numbers and signatures are replaced with placeholders.
 
 ### Contact topics and internal requests

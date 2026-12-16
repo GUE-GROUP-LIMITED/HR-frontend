@@ -29,6 +29,24 @@ export interface OperationalWorkItem {
   dueDate?: string
 }
 
+export type LiveOperationStatus =
+  | 'open'
+  | 'in_progress'
+  | 'needs_review'
+  | 'blocked'
+  | 'completed'
+  | 'cancelled'
+
+export interface LiveOperationWorkItem {
+  id: string
+  entity_id: string
+  title: string
+  workstream: string | null
+  description: string | null
+  status: LiveOperationStatus
+  due_at: string | null
+}
+
 export type MeetingAudience = 'scoped_team' | 'company_managers_hq' | 'group_wide'
 export type MeetingInviteStatus = 'invited' | 'pending_response' | 'accepted' | 'declined'
 
