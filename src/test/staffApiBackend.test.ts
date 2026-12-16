@@ -80,6 +80,23 @@ describe('Live staff API payloads', () => {
     expect(post).toHaveBeenCalledWith('/messages/external-requests', payload)
   })
 
+  it('sends internal requests to the live endpoint', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { data: { message_id: 'm1', status: 'assigned' } },
+    })
+    const payload = {
+      category_id: 'c1', target_unit_id: 'unit:u1', assignee_id: 's1', subject: 'Help', message: 'Details',
+    }
+    await api.messages.createInternalRequest(payload, {
+      id: 'staff-1', name: 'Employee', email: 'employee@example.test',
+      role: 'staff', is_active: true, created_at: '2026-01-01',
+    })
+    expect(post).toHaveBeenCalledWith('/messages/internal-requests', payload)
+  })
+
   it('updates only the supplied contact details', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

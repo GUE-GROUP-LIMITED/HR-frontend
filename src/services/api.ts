@@ -58,6 +58,7 @@ import {
   MonitoringFilters,
   PublicContactPayload,
   InternalRequestPayload,
+  RequestRouting,
   ExternalRequestPayload,
   CreateMeetingPayload,
   MeetingCreateResult,
@@ -343,6 +344,10 @@ export const api = {
 
   // --- Messages ---
   messages: {
+    requestRouting: async (): Promise<RequestRouting> => {
+      const response = await apiClient.get('/messages/request-routing')
+      return response.data.data
+    },
     requestCategories: async (): Promise<Category[]> => {
       const response = await apiClient.get('/messages/request-categories')
       return (response.data.data as BackendCategory[]).map(mapBackendCategory)
@@ -423,7 +428,8 @@ export const api = {
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createInternalRequest(payload, requester)
-      throw new Error('Internal requests are not part of the HR Contact Hub API')
+      const response = await apiClient.post('/messages/internal-requests', payload)
+      return response.data.data
     },
     createExternalRequest: async (
       payload: ExternalRequestPayload,

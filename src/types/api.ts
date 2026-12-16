@@ -94,6 +94,12 @@ export interface InternalRequestPayload {
   message: string
 }
 
+export interface RequestRouting {
+  companies: { id: string; name: string }[]
+  units: { id: string; name: string; company_id: string }[]
+  staff: { id: string; name: string; job_title: string | null; company_id: string; unit_id: string | null }[]
+}
+
 export interface ExternalRequestPayload {
   category_id: string
   organization_name: string
