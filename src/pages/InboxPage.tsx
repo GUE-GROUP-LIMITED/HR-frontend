@@ -120,13 +120,22 @@ export const InboxPage: React.FC = () => {
     queryFn: () => api.categories.list(),
   })
 
+  const requestCategories = useQuery({
+    queryKey: ['request-categories'],
+    queryFn: api.messages.requestCategories,
+    enabled: isBackendMode,
+  })
+
   const { data: staffList } = useQuery({
     queryKey: ['staff'],
     queryFn: () => api.staff.list({ is_active: true }),
   })
 
   const internalCategories = (categories ?? []).filter(
-    (category) => category.audience !== 'public'
+    (category) => category.audience !== 'public' && category.audience !== 'external'
+  )
+  const externalCategories = (isBackendMode ? requestCategories.data ?? [] : categories ?? []).filter(
+    (category) => category.audience !== 'public' && category.audience !== 'internal'
   )
   const requestingUnit =
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.unit_id) ??
@@ -199,6 +208,13 @@ export const InboxPage: React.FC = () => {
       ),
     onSuccess: () => {
       setExternalRequestOpen(false)
+      setSelectedSource('external')
+      setSelectedWebsite('all')
+      setSelectedStatus('all')
+      setSelectedCategory('all')
+      setSelectedAssignee('all')
+      setSearchQuery('')
+      setPage(1)
       setCustomExternalOrganization('')
       setExternalContactName('')
       setExternalContactEmail('')
@@ -228,8 +244,8 @@ export const InboxPage: React.FC = () => {
     setExternalContactName('')
     setExternalContactEmail('')
     setExternalRequestCategoryId(
-      internalCategories.find((category) => category.id === 'c18')?.id ??
-      internalCategories[0]?.id ??
+      externalCategories.find((category) => category.id === 'c18')?.id ??
+      externalCategories[0]?.id ??
       ''
     )
     setExternalRequestOpen(true)
@@ -283,8 +299,8 @@ export const InboxPage: React.FC = () => {
           <Badge variant="outline" className="text-xs px-3 py-1 font-semibold">
             {meta?.total || messages.length} Total Messages
           </Badge>
-          {!isBackendMode && (
-            <>
+          <>
+              {!isBackendMode && (
               <Button
                 onClick={openInternalRequest}
                 disabled={!internalCategories.length || !staffList?.length}
@@ -293,19 +309,26 @@ export const InboxPage: React.FC = () => {
                 <Plus className="h-4 w-4" />
                 New Internal Request
               </Button>
+              )}
               <Button
                 onClick={openExternalRequest}
-                disabled={!internalCategories.length}
+                disabled={!externalCategories.length}
                 variant="outline"
                 className="gap-2"
               >
                 <ExternalLink className="h-4 w-4" />
                 New External Request
               </Button>
-            </>
-          )}
+          </>
         </div>
       </div>
+
+      {isBackendMode && requestCategories.isError && (
+        <p role="alert" className="text-xs text-rose-700">Unable to load request topics. Reload the page and try again.</p>
+      )}
+      {isBackendMode && requestCategories.isSuccess && externalCategories.length === 0 && (
+        <p className="text-xs text-slate-500">An administrator must configure an external request topic before records can be created.</p>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-soft space-y-3">
@@ -333,8 +356,8 @@ export const InboxPage: React.FC = () => {
             >
               <option value="all">All Sources</option>
               <option value="public">Public Website</option>
-              {!isBackendMode && <option value="internal">Internal Requests</option>}
-              {!isBackendMode && <option value="external">External Requests</option>}
+              <option value="internal">Internal Requests</option>
+              <option value="external">External Requests</option>
             </select>
           </div>
 
@@ -815,7 +838,7 @@ export const InboxPage: React.FC = () => {
         open={externalRequestOpen}
         onClose={() => setExternalRequestOpen(false)}
         title="New External Organization Request"
-        description="Create a follow-up record for an organization such as UBA. This demo does not send an email or contact the organization."
+        description="Create a follow-up record for an organization such as UBA. This does not send an email or contact the organization."
         maxWidth="xl"
       >
         <form
@@ -826,10 +849,10 @@ export const InboxPage: React.FC = () => {
           }}
         >
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Tracking only: record that the organization needs follow-up, then update the status and internal notes after contact is made outside this app. Your scoped managers can view this record.
+            Tracking only: record that the organization needs follow-up, then update the status and internal notes after contact is made outside this app. {isBackendMode ? 'HR and Super Admin can view this record.' : 'Your scoped managers can view this record.'}
           </div>
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Requesting unit: <span className="font-semibold">{requestingUnit?.name || 'GUE Group'}</span>
+            Requesting unit: <span className="font-semibold">{isBackendMode ? currentUser.unit_id || currentUser.company_id || 'Not specified' : requestingUnit?.name || 'GUE Group'}</span>
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -870,7 +893,7 @@ export const InboxPage: React.FC = () => {
                 onChange={(event) => setExternalRequestCategoryId(event.target.value)}
                 className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
               >
-                {internalCategories.map((category) => (
+                {externalCategories.map((category) => (
                   <option key={category.id} value={category.id}>{category.name}</option>
                 ))}
               </select>

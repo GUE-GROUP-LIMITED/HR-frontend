@@ -324,7 +324,7 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
                   External follow-up tracking
                 </p>
                 <p className="text-xs text-amber-900 mb-3">
-                  This is a tracking record only. No message has been sent to the organization.
+                  This is a tracking record only; the app does not contact the organization.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>

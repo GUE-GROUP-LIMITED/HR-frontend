@@ -52,7 +52,8 @@ export interface BackendCategory {
   id: string
   name: string
   default_assignee_id?: string | null
-  description?: string
+  description?: string | null
+  audience?: 'public' | 'internal' | 'external' | 'all'
   is_active?: boolean
   created_at?: string
 }
@@ -90,10 +91,18 @@ export interface BackendMessageResponse {
 
 export interface BackendMessage {
   id: string
-  website_id: string
+  website_id: string | null
   website?: { id: string; name: string; domain?: string }
   sender_name: string
-  sender_email: string
+  sender_email: string | null
+  source_type?: 'public' | 'internal' | 'external'
+  created_by?: string | null
+  source_company_id?: string | null
+  source_unit_id?: string | null
+  source_work_location?: string | null
+  target_unit_id?: string | null
+  organization_name?: string | null
+  contact_name?: string | null
   sender_phone?: string | null
   subject: string
   body: string
@@ -250,9 +259,9 @@ export function mapBackendCategory(category: BackendCategory): Category {
     name: category.name,
     slug: slugify(category.name),
     color: paletteColor(category.id || category.name),
-    audience: 'public',
+    audience: category.audience === 'all' || !category.audience ? 'both' : category.audience,
     default_assignee_id: category.default_assignee_id ?? null,
-    description: category.description,
+    description: category.description ?? undefined,
   }
 }
 
@@ -396,8 +405,8 @@ export function mapBackendMessage(
         color: findById(references.websites, message.website.id)?.color,
       }
     : {
-        id: message.website_id,
-        name: message.website_id,
+        id: message.website_id ?? '',
+        name: message.website_id ?? (message.source_type === 'external' ? 'External request' : 'Internal request'),
         color: findById(references.websites, message.website_id)?.color,
       }
 
@@ -418,16 +427,26 @@ export function mapBackendMessage(
 
   return {
     id: message.id,
-    website_id: message.website_id,
+    website_id: message.website_id ?? '',
     website,
     sender_name: message.sender_name,
-    sender_email: message.sender_email,
+    sender_email: message.sender_email ?? '',
     sender_phone: message.sender_phone ?? undefined,
     subject: message.subject,
     body: message.body,
     category_id: message.category_id || category.id,
     category,
-    source_type: 'public',
+    source_type: message.source_type ?? 'public',
+    requester_id: message.created_by ?? undefined,
+    source_company_id: message.source_company_id ?? undefined,
+    source_unit_id: message.source_unit_id ?? undefined,
+    source_unit_name: message.source_unit_id ?? undefined,
+    source_work_location: message.source_work_location ?? undefined,
+    target_unit_id: message.target_unit_id ?? undefined,
+    target_unit_name: message.target_unit_id ?? undefined,
+    external_organization: message.organization_name ?? undefined,
+    external_contact_name: message.contact_name ?? undefined,
+    external_contact_email: message.source_type === 'external' ? message.sender_email ?? undefined : undefined,
     status: message.status,
     assigned_to: mapAssignedUser(message.assigned_to, references),
     assigned_by: mapActor(message.assigned_by, references),

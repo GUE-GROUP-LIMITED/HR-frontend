@@ -17,6 +17,69 @@ describe('Live staff API payloads', () => {
     expect(post).toHaveBeenCalledWith('/work-locations', { name: 'New Town' })
   })
 
+  it('preserves category descriptions and routing audiences in backend mode', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    vi.spyOn(api.staff, 'list').mockResolvedValue([])
+    const category = { id: 'category-1', name: 'Support', description: 'Help', audience: 'all' }
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: category } })
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({
+      data: { data: { ...category, audience: 'external' } },
+    })
+
+    expect(await api.categories.create({ name: 'Support', description: 'Help', audience: 'both' }))
+      .toMatchObject({ description: 'Help', audience: 'both' })
+    expect(post).toHaveBeenCalledWith('/categories', {
+      name: 'Support', default_assignee_id: null, description: 'Help', audience: 'all',
+    })
+    expect(await api.categories.update('category-1', { audience: 'external', description: 'Help' }))
+      .toMatchObject({ audience: 'external', description: 'Help' })
+    expect(patch).toHaveBeenCalledWith('/categories/category-1', { audience: 'external', description: 'Help' })
+  })
+
+  it('retrieves and maps backend external requests without inventing sender email', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    vi.spyOn(api.websites, 'list').mockResolvedValue([])
+    vi.spyOn(api.categories, 'list').mockResolvedValue([])
+    vi.spyOn(api.staff, 'list').mockResolvedValue([])
+    vi.spyOn(api.users, 'list').mockResolvedValue([])
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { data: [{
+        id: 'm1', website_id: null, sender_name: 'Partner', sender_email: null,
+        subject: 'Issue', body: 'Details', category_id: null, status: 'new',
+        source_type: 'external', created_by: 'staff-1', organization_name: 'Partner',
+        source_unit_id: 'branch', created_at: '2026-01-01', updated_at: '2026-01-01',
+      }], meta: { page: 1, limit: 20, total: 1 } },
+    })
+
+    const result = await api.messages.list({ source_type: 'external' })
+    expect(get).toHaveBeenCalledWith('/messages', { params: { source_type: 'external' } })
+    expect(result.data[0]).toMatchObject({
+      source_type: 'external', requester_id: 'staff-1', external_organization: 'Partner',
+      source_unit_id: 'branch', sender_email: '',
+    })
+  })
+
+  it('creates external tracking records without sending a client-supplied identity', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { data: { message_id: 'm1', status: 'new' } },
+    })
+    const payload = {
+      category_id: 'c1', organization_name: 'Partner', subject: 'Issue', message: 'Details',
+    }
+    await api.messages.createExternalRequest(payload, {
+      id: 'staff-1', name: 'Employee', email: 'employee@example.test',
+      role: 'staff', is_active: true, created_at: '2026-01-01',
+    })
+    expect(post).toHaveBeenCalledWith('/messages/external-requests', payload)
+  })
+
   it('updates only the supplied contact details', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

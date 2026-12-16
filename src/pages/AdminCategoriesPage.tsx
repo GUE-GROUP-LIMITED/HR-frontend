@@ -17,10 +17,8 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Dialog } from '@/components/ui/dialog'
 import { Category, CategoryAudience } from '@/types'
-import { useAuth } from '@/contexts/AuthContext'
 
 export const AdminCategoriesPage: React.FC = () => {
-  const { isBackendMode } = useAuth()
   const queryClient = useQueryClient()
   const [addModalOpen, setAddModalOpen] = useState(false)
   const [name, setName] = useState('')
@@ -190,8 +188,7 @@ export const AdminCategoriesPage: React.FC = () => {
             />
           </div>
 
-          {!isBackendMode && (
-            <>
+          <>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Description
@@ -212,13 +209,13 @@ export const AdminCategoriesPage: React.FC = () => {
                   onChange={(e) => setAudience(e.target.value as CategoryAudience)}
                   className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
                 >
-                  <option value="both">Public contacts and internal staff</option>
+                  <option value="both">All request types</option>
                   <option value="public">Public contacts only</option>
                   <option value="internal">Internal staff only</option>
+                  <option value="external">External follow-up only</option>
                 </select>
               </div>
-            </>
-          )}
+          </>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -238,6 +235,7 @@ export const AdminCategoriesPage: React.FC = () => {
             </select>
           </div>
 
+          {createMutation.isError && <p role="alert" className="text-xs text-rose-700">Unable to create the category. Check the details and try again.</p>}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <Button type="button" variant="ghost" onClick={() => setAddModalOpen(false)}>
               Cancel

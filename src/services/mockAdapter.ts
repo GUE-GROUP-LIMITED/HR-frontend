@@ -2037,7 +2037,9 @@ export class MockApiService {
     const site = websites.find((w) => w.site_key === payload.website_key) || websites[0]
 
     const categories = await this.getCategories()
-    const publicCategories = categories.filter((category) => category.audience !== 'internal')
+    const publicCategories = categories.filter((category) =>
+      category.audience !== 'internal' && category.audience !== 'external'
+    )
     const category = publicCategories.find(
       (item) => item.slug === payload.category || item.id === payload.category
     ) ?? publicCategories[0]
@@ -2107,7 +2109,7 @@ export class MockApiService {
     const [categories, users] = await Promise.all([this.getCategories(), this.getUsers()])
     const category = categories.find((item) => item.id === payload.category_id)
     if (!category) throw new Error('Request category not found')
-    if (category.audience === 'public') {
+    if (category.audience === 'public' || category.audience === 'external') {
       throw new Error('This category is not available for internal requests')
     }
 
@@ -2207,7 +2209,7 @@ export class MockApiService {
     const categories = await this.getCategories()
     const category = categories.find((item) => item.id === payload.category_id)
     if (!category) throw new Error('Request category not found')
-    if (category.audience === 'public') {
+    if (category.audience === 'public' || category.audience === 'internal') {
       throw new Error('This category is not available for staff requests')
     }
 

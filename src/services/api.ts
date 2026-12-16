@@ -343,17 +343,16 @@ export const api = {
 
   // --- Messages ---
   messages: {
+    requestCategories: async (): Promise<Category[]> => {
+      const response = await apiClient.get('/messages/request-categories')
+      return (response.data.data as BackendCategory[]).map(mapBackendCategory)
+    },
     list: async (filters?: MessageFilters, viewer?: User): Promise<ApiResponse<Message[]>> => {
       if (USE_MOCK_API) return MockApiService.getMessages(filters, viewer)
       const { source_type, assigned_to, ...rest } = filters ?? {}
-      if (source_type && source_type !== 'public') {
-        return {
-          data: [],
-          meta: { page: filters?.page || 1, limit: filters?.limit || 20, total: 0 },
-        }
-      }
       const params = cleanBackendParams({
         ...rest,
+        source_type,
         assigned_to: assigned_to === 'all' || assigned_to === 'unassigned' ? undefined : assigned_to,
       }) as Record<string, unknown>
       delete params.viewer_id
@@ -371,7 +370,11 @@ export const api = {
           meta: { ...(res.data.meta || {}), total: data.length },
         }
       }
-      return { data, meta: res.data.meta }
+      const meta = res.data.meta
+      return {
+        data,
+        meta: meta ? { ...meta, totalPages: Math.ceil(meta.total / meta.limit) } : undefined,
+      }
     },
     get: async (id: string, viewer?: User) => {
       if (USE_MOCK_API) return MockApiService.getMessage(id, viewer)
@@ -427,7 +430,8 @@ export const api = {
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createExternalRequest(payload, requester)
-      throw new Error('External requests are not part of the HR Contact Hub API')
+      const response = await apiClient.post('/messages/external-requests', payload)
+      return response.data.data
     },
   },
 
@@ -880,6 +884,8 @@ export const api = {
       const res = await apiClient.post('/categories', {
         name: payload.name,
         default_assignee_id: payload.default_assignee_id || null,
+        description: payload.description ?? null,
+        audience: payload.audience === 'both' ? 'all' : payload.audience,
       })
       const created = res.data.data as BackendCategory
       const staff = await safeBackendCall(api.staff.list())
@@ -891,6 +897,8 @@ export const api = {
       const body: Record<string, unknown> = {}
       if (payload.name !== undefined) body.name = payload.name
       if (payload.default_assignee_id !== undefined) body.default_assignee_id = payload.default_assignee_id
+      if (payload.description !== undefined) body.description = payload.description
+      if (payload.audience !== undefined) body.audience = payload.audience === 'both' ? 'all' : payload.audience
       const res = await apiClient.patch(`/categories/${id}`, body)
       const updated = res.data.data as BackendCategory
       const staff = await safeBackendCall(api.staff.list())
