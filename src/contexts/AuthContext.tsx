@@ -45,6 +45,7 @@ interface AuthContextType {
   logout: () => Promise<void> | void
   login: (email: string) => boolean
   loginWithPassword: (email: string, password: string) => Promise<User>
+  updateProfile: (payload: { name: string; phone: string | null }) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -189,6 +190,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return session.user
   }
 
+  const updateProfile = async (payload: { name: string; phone: string | null }) => {
+    const updated = await api.auth.updateProfile(currentUser, payload)
+    setCurrentUser((user) => user.id === updated.id ? updated : user)
+  }
+
   const logout = async () => {
     if (isBackendMode) {
       try {
@@ -217,6 +223,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         login,
         loginWithPassword,
+        updateProfile,
       }}
     >
       {children}

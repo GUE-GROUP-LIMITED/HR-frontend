@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from 'axios'
 import { MockApiService } from './mockAdapter'
+import { GROUP_ENTITIES } from './operationsData'
 import {
   mapBackendAuditLog,
   mapBackendCategory,
@@ -52,6 +53,8 @@ import {
   ApiResponse,
   MessageFilters,
   StaffFilters,
+  OrganizationDirectory,
+  StaffContactDetails,
   MonitoringFilters,
   PublicContactPayload,
   InternalRequestPayload,
@@ -64,6 +67,7 @@ import {
   StaffTransferResult,
   CreateStaffPayload,
   UpdateStaffPayload,
+  WorkLocation,
   SendResponsePayload,
 } from '@/types/api'
 
@@ -245,6 +249,45 @@ async function getBackendMessage(messageId: string) {
 
 // Unified API Service
 export const api = {
+  organization: {
+    list: async (): Promise<OrganizationDirectory> => {
+      if (USE_MOCK_API) {
+        return {
+          companies: GROUP_ENTITIES.filter((entity) => entity.type !== 'operating_unit').map((entity) => ({
+            id: entity.id, name: entity.name, is_active: entity.status === 'active',
+          })),
+          units: [
+            { id: 'gue-group-head-office', name: 'Head Office', company_id: 'gue-group', is_active: true },
+            { id: 'guemoni-gboko', name: 'Guemoni Gboko', company_id: 'guemoni', is_active: true },
+            { id: 'guemoni-asukuna', name: 'Guemoni Asukuna', company_id: 'guemoni', is_active: true },
+            { id: 'guemoni-federal-poly', name: 'Guemoni Federal Poly', company_id: 'guemoni', is_active: true },
+            { id: 'gue-farming-yaikyo', name: 'Guefarms Yaikyo', company_id: 'gue-farming', is_active: true },
+            { id: 'gue-farming-wannue', name: 'Guefarms Wannue', company_id: 'gue-farming', is_active: true },
+            { id: 'gue-industrial-wannue', name: 'GUE Industries Wannue', company_id: 'gue-industrial', is_active: true },
+            { id: 'gue-cyber-cybeface-makurdi', name: 'Cybeface Makurdi', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-wannue', name: 'Cyber Cafe Wannue', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-federal-poly', name: 'Cyber Cafe Federal Poly', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-gboko', name: 'Cyber Cafe Gboko', company_id: 'gue-cyber', is_active: true },
+            ...GROUP_ENTITIES.flatMap((entity) =>
+            entity.type === 'operating_unit' && entity.parentId
+              ? [{ id: entity.id, name: entity.name, company_id: entity.parentId, is_active: entity.status !== 'in_development' }]
+              : []
+            ),
+          ],
+          locations: MockApiService.getWorkLocations(),
+        }
+      }
+      const res = await apiClient.get('/organization')
+      const directory = res.data.data as OrganizationDirectory
+      if (!Array.isArray(directory.locations)) throw new Error('The server does not provide the work location directory')
+      return directory
+    },
+    createLocation: async (name: string): Promise<WorkLocation> => {
+      if (USE_MOCK_API) return MockApiService.createWorkLocation(name)
+      const res = await apiClient.post('/work-locations', { name })
+      return res.data.data as WorkLocation
+    },
+  },
   auth: {
     login: async (email: string, password: string) => {
       const res = await apiClient.post('/auth/login', { email, password })
@@ -255,6 +298,28 @@ export const api = {
     me: async (): Promise<User> => {
       const res = await apiClient.get('/auth/me')
       return mapBackendUser(res.data.data as BackendUser)
+    },
+    updateProfile: async (user: User, payload: { name: string; phone: string | null }): Promise<User> => {
+      if (USE_MOCK_API) return MockApiService.updateOwnProfile(user, payload)
+      const res = await apiClient.patch('/auth/me', payload)
+      return mapBackendUser(res.data.data as BackendUser)
+    },
+    getPayrollBankDetails: async (): Promise<{
+      bank_name: string
+      account_holder: string
+      account_last_four: string
+    } | null> => {
+      const res = await apiClient.get('/auth/me/payroll-bank-details')
+      return res.data.data
+    },
+    updatePayrollBankDetails: async (payload: {
+      bank_name: string
+      account_holder: string
+      account_number: string
+      password: string
+    }): Promise<{ bank_name: string; account_holder: string; account_last_four: string }> => {
+      const res = await apiClient.put('/auth/me/payroll-bank-details', payload)
+      return res.data.data
     },
     logout: async () => {
       try {
@@ -524,9 +589,35 @@ export const api = {
 
   // --- Staff Management & Responder Dashboard ---
   staff: {
+    getContactDetails: async (id: string): Promise<StaffContactDetails | null> => {
+      if (USE_MOCK_API) throw new Error('Contact details are only available in backend mode')
+      const res = await apiClient.get(`/staff/${id}/contact-details`)
+      return res.data.data as StaffContactDetails | null
+    },
+    updateContactDetails: async (id: string, details: StaffContactDetails): Promise<void> => {
+      if (USE_MOCK_API) throw new Error('Contact details are only available in backend mode')
+      await apiClient.patch(`/staff/${id}/contact-details`, details)
+    },
     list: async (filters?: StaffFilters): Promise<User[]> => {
       if (USE_MOCK_API) return MockApiService.getStaff(filters)
-      const res = await apiClient.get('/staff', { params: cleanBackendParams({ ...(filters ?? {}) }) })
+      const { all_pages, ...params } = filters ?? {}
+      if (all_pages || params.include_hr || params.include_admins) {
+        const users: BackendUser[] = []
+        let page = 1
+        let total: number
+        do {
+          const res = await apiClient.get('/staff', { params: cleanBackendParams({ ...params, page, limit: 100 }) })
+          const batch = res.data.data as BackendUser[]
+          if (!batch.length && users.length < res.data.meta.total) {
+            throw new Error('Staff directory pagination returned an incomplete result')
+          }
+          users.push(...batch)
+          total = res.data.meta.total
+          page += 1
+        } while (users.length < total)
+        return users.map(mapBackendUser)
+      }
+      const res = await apiClient.get('/staff', { params: cleanBackendParams(params) })
       return (res.data.data as BackendUser[]).map(mapBackendUser)
     },
     create: async (payload: CreateStaffPayload): Promise<User> => {
@@ -537,6 +628,13 @@ export const api = {
         phone: payload.phone,
         department: payload.department,
         category_ids: payload.category_ids,
+        job_title: payload.job_title || null,
+        company_id: payload.company_id || null,
+        unit_id: payload.unit_id || null,
+        work_location: payload.work_location || null,
+        date_of_birth: payload.date_of_birth || null,
+        hire_date: payload.hire_date || null,
+        additional_roles: payload.additional_roles ?? [],
       })
       const created = res.data.data as Partial<BackendUser> & { id: string }
       return mapBackendUser({
@@ -546,6 +644,13 @@ export const api = {
         role: created.role || 'staff',
         department: created.department ?? payload.department,
         phone: created.phone ?? payload.phone,
+        job_title: created.job_title ?? payload.job_title,
+        company_id: created.company_id ?? payload.company_id,
+        unit_id: created.unit_id ?? payload.unit_id,
+        work_location: created.work_location ?? payload.work_location,
+        date_of_birth: created.date_of_birth ?? payload.date_of_birth,
+        hire_date: created.hire_date ?? payload.hire_date,
+        additional_roles: created.additional_roles ?? payload.additional_roles,
         is_active: created.is_active ?? true,
         category_ids: created.category_ids ?? payload.category_ids,
         created_at: created.created_at,
@@ -554,9 +659,13 @@ export const api = {
     update: async (id: string, payload: UpdateStaffPayload, actor?: User): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.updateStaff(id, payload, actor)
       const body: Record<string, unknown> = {}
-      ;(['name', 'email', 'phone', 'department', 'category_ids'] as const).forEach((key) => {
+      ;(['name', 'email', 'phone', 'department', 'category_ids', 'additional_roles'] as const).forEach((key) => {
         if (payload[key] !== undefined) body[key] = payload[key]
       })
+      ;(['job_title', 'company_id', 'unit_id', 'work_location', 'date_of_birth', 'hire_date'] as const).forEach((key) => {
+        if (payload[key] !== undefined) body[key] = payload[key] || null
+      })
+      if (payload.role !== undefined) throw new Error('Access role changes are not supported in the staff directory')
       if (Object.keys(body).length > 0) {
         await apiClient.patch(`/staff/${id}`, body)
       }
@@ -753,6 +862,10 @@ export const api = {
 
   // --- Super Admin Users ---
   users: {
+    changeRole: async (id: string, role: 'staff' | 'hr' | 'super_admin', expectedRole: 'staff' | 'hr' | 'super_admin'): Promise<void> => {
+      if (USE_MOCK_API) throw new Error('Backend access roles are only available in backend mode')
+      await apiClient.patch(`/users/${id}/role`, { role, expected_role: expectedRole })
+    },
     list: async (filters?: { role?: string; page?: number; limit?: number }): Promise<User[]> => {
       if (USE_MOCK_API) return MockApiService.getUsers()
       const res = await apiClient.get('/users', { params: cleanBackendParams({ ...(filters ?? {}) }) })

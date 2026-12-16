@@ -21,6 +21,13 @@ export interface BackendUser {
   role: 'super_admin' | 'hr' | 'staff' | string
   department?: string | null
   phone?: string | null
+  job_title?: string | null
+  company_id?: string | null
+  unit_id?: string | null
+  work_location?: string | null
+  date_of_birth?: string | null
+  hire_date?: string | null
+  additional_roles?: string[]
   is_active?: boolean
   category_ids?: string[]
   workload?: {
@@ -212,6 +219,13 @@ export function mapBackendUser(user: BackendUser): User {
     role: asUserRole(user.role),
     department: user.department ?? undefined,
     phone: user.phone ?? undefined,
+    job_title: user.job_title ?? undefined,
+    company_id: user.company_id ?? undefined,
+    unit_id: user.unit_id ?? undefined,
+    work_location: user.work_location ?? undefined,
+    date_of_birth: user.date_of_birth ?? undefined,
+    hire_date: user.hire_date ?? undefined,
+    additional_roles: user.additional_roles ?? [],
     is_active: user.is_active ?? true,
     categories: user.category_ids ?? [],
     created_at: user.created_at ?? new Date().toISOString(),

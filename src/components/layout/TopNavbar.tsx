@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Bell,
   Calendar,
@@ -27,15 +27,29 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
   const [showRoleMenu, setShowRoleMenu] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
+  const notificationsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!showNotifications) return
+
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !notificationsRef.current?.contains(event.target)) {
+        setShowNotifications(false)
+      }
+    }
+
+    document.addEventListener('click', handleOutsideClick)
+    return () => document.removeEventListener('click', handleOutsideClick)
+  }, [showNotifications])
 
   return (
-    <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-6 flex items-center justify-between">
+    <header className="h-16 bg-gue-paper/95 backdrop-blur-md border-t-[3px] border-t-gue-red border-b border-b-gue-cream sticky top-0 z-30 px-6 flex items-center justify-between">
       {/* Left: Breadcrumbs / Title */}
       <div className="flex items-center gap-3">
-        <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></div>
-        <span className="text-xs font-semibold text-slate-400">GUE Enterprise System</span>
+        <div className="h-2 w-2 rounded-full bg-gue-red animate-pulse"></div>
+        <span className="text-xs font-semibold text-slate-400">GUE Group</span>
         <span className="text-slate-300">/</span>
-        <h1 className="text-sm font-bold text-slate-800">Group Operations & Contact Hub</h1>
+        <h1 className="text-sm font-bold text-slate-800">GUE Group Operations Hub</h1>
       </div>
 
       {/* Right controls */}
@@ -45,7 +59,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
             <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
             <span>Signed in as</span>
             <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md font-bold uppercase text-[10px]">
-              {role.replace('_', ' ')}
+              {currentUser.name.trim().split(/\s+/)[0] || 'User'}
             </span>
           </div>
         ) : (
@@ -112,18 +126,20 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
           variant="outline"
           size="sm"
           onClick={onOpenSimulator}
-          className="hidden sm:flex items-center gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 bg-emerald-50/40"
+          className="hidden sm:flex items-center gap-1.5 border-gue-cream text-gue-navy hover:bg-white bg-white/50"
         >
           <Send className="h-3.5 w-3.5" />
           <span>Test Intake API</span>
         </Button>
 
         {/* Notification Bell */}
-        <div className="relative">
+        <div className="relative" ref={notificationsRef}>
           <button
             onClick={() => setShowNotifications(!showNotifications)}
             className="relative p-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors"
             title="Notifications"
+            aria-label="Notifications"
+            aria-expanded={showNotifications}
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (

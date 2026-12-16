@@ -8,7 +8,7 @@ export const MainLayout: React.FC = () => {
   const [simulatorOpen, setSimulatorOpen] = useState(false)
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-gue-paper flex">
       {/* Fixed Sidebar */}
       <Sidebar onOpenSimulator={() => setSimulatorOpen(true)} />
 

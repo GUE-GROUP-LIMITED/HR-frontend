@@ -30,6 +30,7 @@ import {
   StaffTransferPayload,
   CreateStaffPayload,
   UpdateStaffPayload,
+  WorkLocation,
 } from '@/types/api'
 import {
   MeetingInviteStatus,
@@ -113,7 +114,11 @@ const STORAGE_KEYS = {
   POS_SALES: 'gue_hr_pos_sales_v1',
   WEB_ORDERS: 'gue_hr_logistics_website_orders_v1',
   POS_CATALOG: 'gue_hr_pos_catalog_v1',
+  WORK_LOCATIONS: 'gue_hr_work_locations_v1',
 }
+const DEFAULT_WORK_LOCATIONS: WorkLocation[] = ['Wannune', 'Gboko', 'Asukunya', 'Makurdi', 'Abuja']
+  .map((name) => ({ id: name.toLowerCase(), name, is_active: true }))
+const normalizeLocationName = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 const CATEGORY_SEED_MIGRATION_KEY = 'gue_hr_category_group_seed_v1'
 const MEETING_CREATOR_ROLES: UserRole[] = [
   'super_admin',
@@ -291,6 +296,29 @@ export class MockApiService {
     localStorage.removeItem(STORAGE_KEYS.POS_SALES)
     localStorage.removeItem(STORAGE_KEYS.WEB_ORDERS)
     localStorage.removeItem(STORAGE_KEYS.POS_CATALOG)
+    localStorage.removeItem(STORAGE_KEYS.WORK_LOCATIONS)
+  }
+
+  static getWorkLocations(): WorkLocation[] {
+    const stored = localStorage.getItem(STORAGE_KEYS.WORK_LOCATIONS)
+    return stored ? JSON.parse(stored) as WorkLocation[] : structuredClone(DEFAULT_WORK_LOCATIONS)
+  }
+
+  static createWorkLocation(input: string): WorkLocation {
+    if (!input.trim() || input.trim().length > 200 || Array.from(input).some((character) => {
+      const code = character.charCodeAt(0)
+      return code < 32 || code === 127
+    })) {
+      throw new Error('Location name must contain 1-200 characters')
+    }
+    const name = input.trim().replace(/\s+/g, ' ')
+    const locations = this.getWorkLocations()
+    if (locations.some((location) => normalizeLocationName(location.name) === normalizeLocationName(name))) {
+      throw new Error('A work location with this name already exists')
+    }
+    const location = { id: normalizeLocationName(name), name, is_active: true }
+    localStorage.setItem(STORAGE_KEYS.WORK_LOCATIONS, JSON.stringify([...locations, location]))
+    return location
   }
 
   static async getPosDashboard(actor: User): Promise<PosDashboardData> {
@@ -1004,6 +1032,20 @@ export class MockApiService {
   }
 
   // --- Users / Staff ---
+  static async updateOwnProfile(actor: User, payload: { name: string; phone: string | null }): Promise<User> {
+    const name = payload.name.trim()
+    if (!name || name.length > 120) throw new Error('Name must contain 1-120 characters')
+    if (payload.phone !== null && payload.phone.length > 50) throw new Error('Phone must be at most 50 characters')
+    const users = await this.getUsers()
+    const index = users.findIndex((user) => user.id === actor.id)
+    const updated = { ...(index >= 0 ? users[index] : actor), name, phone: payload.phone?.trim() || undefined }
+    if (index >= 0) users[index] = updated
+    else users.push(updated)
+    saveToStorage(STORAGE_KEYS.USERS, users)
+    window.dispatchEvent(new CustomEvent('gue:staff-updated', { detail: { userId: actor.id } }))
+    return updated
+  }
+
   static async getUsers(): Promise<User[]> {
     await delay()
     const storedUsers = getFromStorage<User[]>(STORAGE_KEYS.USERS, INITIAL_USERS)
@@ -1063,6 +1105,12 @@ export class MockApiService {
       role: 'staff',
       department: payload.department,
       job_title: payload.job_title,
+      company_id: payload.company_id,
+      unit_id: payload.unit_id,
+      work_location: payload.work_location,
+      date_of_birth: payload.date_of_birth,
+      hire_date: payload.hire_date,
+      additional_roles: payload.additional_roles,
       phone: payload.phone || '',
       avatar: `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80`,
       is_active: true,

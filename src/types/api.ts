@@ -37,6 +37,34 @@ export interface StaffFilters {
   department?: string
   category_id?: string
   is_active?: boolean
+  include_hr?: boolean
+  include_admins?: boolean
+  all_pages?: boolean
+}
+
+export interface OrganizationDirectory {
+  companies: { id: string; name: string; is_active: boolean }[]
+  units: { id: string; name: string; company_id: string; is_active: boolean }[]
+  locations: WorkLocation[]
+}
+
+export interface WorkLocation {
+  id: string
+  name: string
+  is_active: boolean
+}
+
+export interface StaffContactDetails {
+  personal_email?: string | null
+  response_email?: string | null
+  contact_phone?: string | null
+  address?: string | null
+  next_of_kin_name?: string | null
+  next_of_kin_address?: string | null
+  next_of_kin_phone?: string | null
+  qualification?: string | null
+  employment_status?: string | null
+  nature_of_employment?: string | null
 }
 
 export interface MonitoringFilters {
@@ -81,6 +109,12 @@ export interface CreateStaffPayload {
   phone?: string
   department: string
   job_title?: string
+  company_id?: string
+  unit_id?: string
+  work_location?: string
+  date_of_birth?: string
+  hire_date?: string
+  additional_roles?: string[]
   category_ids: string[]
 }
 

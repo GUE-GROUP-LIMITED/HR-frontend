@@ -104,7 +104,8 @@ export function hasScopedPermission(
 }
 
 export function canViewStaffMember(viewer: User, staff: User): boolean {
-  if (staff.role === 'super_admin' && viewer.role !== 'super_admin') return false
+  if (viewer.role === 'super_admin') return true
+  if (staff.role === 'super_admin') return false
   if (!staff.company_id) return hasPermission(viewer, 'view_staff') && getAccessScopes(viewer).length === 0
   return hasScopedPermission(
     viewer,

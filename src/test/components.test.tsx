@@ -6,6 +6,28 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar } from '@/components/ui/avatar'
 import { SlaGauge } from '@/components/dashboard/SlaGauge'
+import { TopNavbar } from '@/components/layout/TopNavbar'
+
+const { markAllAsRead } = vi.hoisted(() => ({ markAllAsRead: vi.fn() }))
+
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    currentUser: { id: 'test-user', role: 'hr' },
+    role: 'hr',
+    allUsers: [],
+    switchUser: vi.fn(),
+    isBackendMode: false,
+  }),
+}))
+
+vi.mock('@/contexts/NotificationContext', () => ({
+  useNotifications: () => ({
+    notifications: [],
+    unreadCount: 1,
+    markAsRead: vi.fn(),
+    markAllAsRead,
+  }),
+}))
 
 describe('GUE HR UI Components', () => {
   describe('Badge component', () => {
@@ -59,6 +81,31 @@ describe('GUE HR UI Components', () => {
       expect(screen.getAllByText('94.2%').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText('85.8%')).toBeInTheDocument()
       expect(screen.getByText(/higher than corporate benchmark/i)).toBeInTheDocument()
+    })
+
+    describe('Notifications dropdown', () => {
+      it('closes on an outside click but keeps inside actions and the bell toggle working', () => {
+        const onOpenSimulator = vi.fn()
+        render(<TopNavbar onOpenSimulator={onOpenSimulator} />)
+
+        const bell = screen.getByRole('button', { name: 'Notifications' })
+        fireEvent.click(bell)
+        expect(bell).toHaveAttribute('aria-expanded', 'true')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+        expect(markAllAsRead).toHaveBeenCalled()
+        expect(screen.getByText('Live Notifications')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Test Intake API' }))
+        expect(onOpenSimulator).toHaveBeenCalled()
+        expect(screen.queryByText('Live Notifications')).not.toBeInTheDocument()
+        expect(bell).toHaveAttribute('aria-expanded', 'false')
+
+        fireEvent.click(bell)
+        expect(screen.getByText('Live Notifications')).toBeInTheDocument()
+        fireEvent.click(bell)
+        expect(screen.queryByText('Live Notifications')).not.toBeInTheDocument()
+      })
     })
   })
 })

@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+describe('Live staff API payloads', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it('creates work locations through the authenticated backend', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const location = { id: 'new-town', name: 'New Town', is_active: true }
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: location } })
+    expect(await api.organization.createLocation('New Town')).toEqual(location)
+    expect(post).toHaveBeenCalledWith('/work-locations', { name: 'New Town' })
+  })
+
+  it('updates only the supplied contact details', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: { updated: true } } })
+    await api.staff.updateContactDetails('staff-1', { address: 'Updated address' })
+    expect(patch).toHaveBeenCalledWith('/staff/staff-1/contact-details', { address: 'Updated address' })
+  })
+
+  it('sends an expected role when changing a user access role', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: { role: 'hr' } } })
+    await api.users.changeRole('staff-1', 'hr', 'staff')
+    expect(patch).toHaveBeenCalledWith('/users/staff-1/role', { role: 'hr', expected_role: 'staff' })
+  })
+
+  it('fetches all pages when including HR accounts in the directory', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const users = Array.from({ length: 100 }, (_, index) => ({
+      id: `staff-${index}`, name: `Staff ${index}`, email: 'staff@example.test', role: 'staff',
+    }))
+    const get = vi.spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({ data: { data: users, meta: { total: 101 } } })
+      .mockResolvedValueOnce({ data: { data: [{
+        id: 'hr-1', name: 'HR', email: 'hr@example.test', role: 'hr',
+      }], meta: { total: 101 } } })
+    const result = await api.staff.list({ include_hr: true })
+    expect(result).toHaveLength(101)
+    expect(result[100].role).toBe('hr')
+    expect(get).toHaveBeenNthCalledWith(2, '/staff', { params: { include_hr: true, page: 2, limit: 100 } })
+  })
+
+  it('fetches all staff pages for HR without sending a client-only option', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { data: [{ id: 's1', name: 'Staff', email: 'staff@example.test', role: 'staff' }], meta: { total: 1 } },
+    })
+    expect(await api.staff.list({ all_pages: true })).toHaveLength(1)
+    expect(get).toHaveBeenCalledWith('/staff', { params: { page: 1, limit: 100 } })
+  })
+
+  it('sends extended fields on create and maps the returned profile', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { data: {
+        id: 'staff-1', name: 'Employee', email: 'employee@example.test', role: 'staff',
+        job_title: 'Engineer', company_id: 'GUE Cyber', additional_roles: ['Support'],
+      } },
+    })
+    const result = await api.staff.create({
+      name: 'Employee', email: 'employee@example.test', department: 'Engineering',
+      job_title: 'Engineer', company_id: 'GUE Cyber', hire_date: '',
+      additional_roles: ['Support'], category_ids: [],
+    })
+    expect(post).toHaveBeenCalledWith('/staff', expect.objectContaining({
+      job_title: 'Engineer', company_id: 'GUE Cyber', hire_date: null,
+      additional_roles: ['Support'],
+    }))
+    expect(result).toMatchObject({ job_title: 'Engineer', company_id: 'GUE Cyber', additional_roles: ['Support'] })
+  })
+
+  it('clears optional fields and does not send unrelated topics or roles on edit', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: {} })
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: {
+      id: 'staff-1', name: 'Employee', email: 'employee@example.test', role: 'staff',
+      is_active: false, job_title: null,
+    } } })
+    const result = await api.staff.update('staff-1', { job_title: '', additional_roles: [] })
+    expect(patch).toHaveBeenCalledWith('/staff/staff-1', { job_title: null, additional_roles: [] })
+    expect(result.is_active).toBe(false)
+    await expect(api.staff.update('staff-1', { role: 'super_admin' })).rejects.toThrow('Access role changes')
+  })
+})

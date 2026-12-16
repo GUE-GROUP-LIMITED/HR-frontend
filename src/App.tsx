@@ -24,6 +24,7 @@ import { WebOrdersPage } from '@/pages/WebOrdersPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
+import { ProfilePage } from '@/pages/ProfilePage'
 import { UserPermission } from '@/types'
 import { hasPermission } from '@/lib/access'
 import { useAuth } from '@/contexts/AuthContext'
@@ -51,7 +52,7 @@ const AccessDenied: React.FC = () => (
 )
 
 const AppShell: React.FC = () => {
-  const { isAuthenticated, isBackendMode, isLoading } = useAuth()
+  const { currentUser, isAuthenticated, isBackendMode, isLoading } = useAuth()
 
   if (isLoading) {
     return (
@@ -82,6 +83,7 @@ const AppShell: React.FC = () => {
             <Route index element={<DashboardPage />} />
             <Route path="inbox" element={<InboxPage />} />
             <Route path="staff-dashboard" element={<StaffDashboardPage />} />
+            <Route path="profile" element={<ProfilePage key={currentUser.id} />} />
             {!isBackendMode && <Route path="meetings" element={<MeetingsPage />} />}
             <Route path="staff-management" element={
               <PermissionPage permission="view_staff"><StaffManagementPage /></PermissionPage>

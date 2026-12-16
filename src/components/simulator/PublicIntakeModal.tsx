@@ -155,7 +155,7 @@ export const PublicIntakeModal: React.FC<PublicIntakeModalProps> = ({ open, onCl
             Message registered with ID: <span className="font-mono font-bold">{successResult}</span>
           </p>
           <p className="text-xs text-slate-400 mt-2">
-            Dispatched to GUE HR Unified Inbox and auto-routed according to category rules.
+            Dispatched to the GUE Group Operations Hub inbox and auto-routed according to category rules.
           </p>
         </div>
       ) : (

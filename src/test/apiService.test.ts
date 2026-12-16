@@ -15,6 +15,45 @@ describe('GUE HR API & Service Layer', () => {
     MockApiService.resetData()
   })
 
+  it('persists mock work locations and rejects case-insensitive duplicates', async () => {
+    await api.organization.createLocation('  New   Town ')
+    expect((await api.organization.list()).locations.map((location) => location.name)).toContain('New Town')
+    await expect(api.organization.createLocation('new town')).rejects.toThrow('already exists')
+    MockApiService.resetData()
+    expect((await api.organization.list()).locations.map((location) => location.name)).not.toContain('New Town')
+  })
+
+  it('lists Head Office as a unit of GUE Group in mock mode', async () => {
+    expect((await api.organization.list()).units).toContainEqual({
+      id: 'gue-group-head-office', name: 'Head Office', company_id: 'gue-group', is_active: true,
+    })
+  })
+
+  it('lists the subsidiary units under their companies in mock mode', async () => {
+    const units = (await api.organization.list()).units
+    for (const [companyId, names] of [
+      ['guemoni', ['Guemoni Gboko', 'Guemoni Asukuna', 'Guemoni Federal Poly']],
+      ['gue-farming', ['Guefarms Yaikyo', 'Guefarms Wannue']],
+      ['gue-industrial', ['GUE Industries Wannue']],
+      ['gue-cyber', ['Cybeface Makurdi', 'Cyber Cafe Wannue', 'Cyber Cafe Federal Poly', 'Cyber Cafe Gboko']],
+    ] as const) {
+      for (const name of names) {
+        expect(units).toContainEqual(expect.objectContaining({ name, company_id: companyId, is_active: true }))
+      }
+    }
+  })
+
+  it('persists self-service profile changes without changing the user role', async () => {
+    const user = INITIAL_USERS.find((item) => item.role === 'staff')!
+    const updated = await api.auth.updateProfile(user, { name: '  Updated Name  ', phone: '  555  ' })
+    expect(updated).toMatchObject({ name: 'Updated Name', phone: '555', role: user.role })
+    expect((await MockApiService.getUsers()).find((item) => item.id === user.id)).toMatchObject({
+      name: 'Updated Name',
+      phone: '555',
+      role: user.role,
+    })
+  })
+
   describe('Recruitment workflow', () => {
     const hrUser = INITIAL_USERS.find((user) => user.role === 'hr')!
 

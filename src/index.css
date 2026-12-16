@@ -27,7 +27,7 @@
     @apply border-surface-border;
   }
   body {
-    @apply bg-[#F8FAFC] text-slate-800 antialiased font-sans;
+    @apply bg-gue-paper text-slate-800 antialiased font-sans;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
