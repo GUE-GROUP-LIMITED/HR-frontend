@@ -41,6 +41,7 @@ import {
   CandidateApplication,
   CreateCandidateApplicationPayload,
   RecruitmentData,
+  LiveRecruitmentOpening,
 } from '@/types/recruitment'
 import {
   PosDashboardData,
@@ -515,6 +516,24 @@ export const api = {
   },
 
   recruitment: {
+    listOpenings: async (): Promise<LiveRecruitmentOpening[]> => {
+      const response = await apiClient.get('/recruitment/openings')
+      return response.data.data
+    },
+    createOpening: async (payload: {
+      title: string; department: string; company_id: string
+    }): Promise<LiveRecruitmentOpening> => {
+      const response = await apiClient.post('/recruitment/openings', payload)
+      return response.data.data
+    },
+    updateOpeningStatus: async (
+      id: string, status: LiveRecruitmentOpening['status'], expectedStatus: LiveRecruitmentOpening['status']
+    ): Promise<LiveRecruitmentOpening> => {
+      const response = await apiClient.patch(`/recruitment/openings/${id}/status`, {
+        status, expected_status: expectedStatus,
+      })
+      return response.data.data
+    },
     list: async (actor: User): Promise<RecruitmentData> => {
       if (USE_MOCK_API) return MockApiService.getRecruitmentData(actor)
       const res = await apiClient.get('/recruitment')

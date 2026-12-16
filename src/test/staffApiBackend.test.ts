@@ -129,6 +129,22 @@ describe('Live staff API payloads', () => {
     })).toMatchObject({ message: 'Please attend', type: 'info', link: '/meetings?meeting=m1' })
   })
 
+  it('uses live recruitment opening endpoints and sends expected status', async () => {
+    const { api, apiClient } = await import('@/services/api')
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: [] } })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: {} } })
+    const payload = { title: 'Analyst', department: 'Finance', company_id: 'c1' }
+    await api.recruitment.listOpenings()
+    await api.recruitment.createOpening(payload)
+    await api.recruitment.updateOpeningStatus('o1', 'paused', 'open')
+    expect(get).toHaveBeenCalledWith('/recruitment/openings')
+    expect(post).toHaveBeenCalledWith('/recruitment/openings', payload)
+    expect(patch).toHaveBeenCalledWith('/recruitment/openings/o1/status', {
+      status: 'paused', expected_status: 'open',
+    })
+  })
+
   it('updates only the supplied contact details', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

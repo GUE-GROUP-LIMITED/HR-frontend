@@ -19,6 +19,7 @@ import { LiveGroupOperationsPage } from '@/pages/LiveGroupOperationsPage'
 import { PayrollPage } from '@/pages/PayrollPage'
 import { MeetingsPage } from '@/pages/MeetingsPage'
 import { RecruitmentPage } from '@/pages/RecruitmentPage'
+import { LiveRecruitmentPage } from '@/pages/LiveRecruitmentPage'
 import { PosDashboardPage } from '@/pages/PosDashboardPage'
 import { LogisticsPage } from '@/pages/LogisticsPage'
 import { WebOrdersPage } from '@/pages/WebOrdersPage'
@@ -89,11 +90,11 @@ const AppShell: React.FC = () => {
             <Route path="staff-management" element={
               <PermissionPage permission="view_staff"><StaffManagementPage /></PermissionPage>
             } />
-            {!isBackendMode && (
-              <Route path="recruitment" element={
-                <PermissionPage permission="manage_staff"><RecruitmentPage /></PermissionPage>
-              } />
-            )}
+            <Route path="recruitment" element={
+              <PermissionPage permission="manage_staff">
+                {isBackendMode ? <LiveRecruitmentPage /> : <RecruitmentPage />}
+              </PermissionPage>
+            } />
             <Route path="monitoring" element={
               <PermissionPage permission="view_monitoring"><ResponseMonitoringPage /></PermissionPage>
             } />

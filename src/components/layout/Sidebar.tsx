@@ -344,7 +344,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
               </NavLink>
           )}
 
-          {!isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+          {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
             <NavLink
               to="/recruitment"
               className={({ isActive }) =>
