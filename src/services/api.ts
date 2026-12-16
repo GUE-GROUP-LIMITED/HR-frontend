@@ -488,11 +488,13 @@ export const api = {
   meetings: {
     list: async (viewer: User): Promise<StaffMeeting[]> => {
       if (USE_MOCK_API) return MockApiService.getMeetings(viewer)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const response = await apiClient.get('/meetings')
+      return response.data.data
     },
     create: async (payload: CreateMeetingPayload, organizer: User): Promise<MeetingCreateResult> => {
       if (USE_MOCK_API) return MockApiService.createMeeting(payload, organizer)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const response = await apiClient.post('/meetings', payload)
+      return response.data.data
     },
     respond: async (
       meetingId: string,
@@ -500,7 +502,8 @@ export const api = {
       actor: User
     ): Promise<StaffMeeting> => {
       if (USE_MOCK_API) return MockApiService.respondToMeeting(meetingId, response, actor)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const result = await apiClient.post(`/meetings/${meetingId}/response`, { response })
+      return result.data.data
     },
   },
 

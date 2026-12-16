@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Bell,
   Calendar,
@@ -23,6 +24,7 @@ interface TopNavbarProps {
 }
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
+  const navigate = useNavigate()
   const { currentUser, role, switchRole, allUsers, switchUser, isBackendMode } = useAuth()
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
   const [showRoleMenu, setShowRoleMenu] = useState(false)
@@ -176,10 +178,17 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
                   <p className="text-xs text-slate-400 py-6 text-center">No notifications yet</p>
                 ) : (
                   notifications.map((n) => (
-                    <div
+                    <button
+                      type="button"
                       key={n.id}
-                      onClick={() => markAsRead(n.id)}
-                      className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
+                      onClick={() => {
+                        void markAsRead(n.id).catch((error) => console.error('Failed to mark notification read:', error))
+                        if (n.link?.startsWith('/') && !n.link.startsWith('//')) {
+                          navigate(n.link)
+                          setShowNotifications(false)
+                        }
+                      }}
+                      className={`w-full text-left p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
                         n.is_read
                           ? 'bg-slate-50/60 border-slate-100 text-slate-600'
                           : 'bg-emerald-50/50 border-emerald-100 text-slate-900 font-medium'
@@ -203,7 +212,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenSimulator }) => {
                           </span>
                         </div>
                       </div>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>

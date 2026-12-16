@@ -97,6 +97,38 @@ describe('Live staff API payloads', () => {
     expect(post).toHaveBeenCalledWith('/messages/internal-requests', payload)
   })
 
+  it('uses the live meetings endpoints', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: [] } })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
+    const user = {
+      id: 'admin', name: 'Admin', email: 'admin@example.test',
+      role: 'super_admin' as const, is_active: true, created_at: '2026-01-01',
+    }
+    const payload = {
+      kind: 'meeting' as const, title: 'Planning', description: 'Details',
+      starts_at: '2027-01-01T10:00:00Z', ends_at: '2027-01-01T11:00:00Z',
+      audience: 'scoped_team' as const, invitee_ids: ['staff'],
+    }
+    await api.meetings.list(user)
+    await api.meetings.create(payload, user)
+    await api.meetings.respond('m1', 'accepted', user)
+    expect(get).toHaveBeenCalledWith('/meetings')
+    expect(post).toHaveBeenCalledWith('/meetings', payload)
+    expect(post).toHaveBeenCalledWith('/meetings/m1/response', { response: 'accepted' })
+  })
+
+  it('maps meeting notification bodies from the backend', async () => {
+    const { mapBackendNotification } = await import('@/services/backendAdapter')
+    expect(mapBackendNotification({
+      id: 'n1', title: 'Meeting invitation', body: 'Please attend',
+      type: 'meeting_invitation', entity: 'meeting', entity_id: 'm1',
+      created_at: '2026-01-01',
+    })).toMatchObject({ message: 'Please attend', type: 'info', link: '/meetings?meeting=m1' })
+  })
+
   it('updates only the supplied contact details', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

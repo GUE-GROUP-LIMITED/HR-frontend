@@ -43,7 +43,7 @@ describe('Signed-in identity display', () => {
 
   it('retains the role selector for demo personas', () => {
     auth.isBackendMode = false
-    render(<TopNavbar onOpenSimulator={vi.fn()} />)
+    render(<MemoryRouter><TopNavbar onOpenSimulator={vi.fn()} /></MemoryRouter>)
     expect(screen.getByRole('button', { name: /role:\s*super admin/i })).toBeInTheDocument()
   })
 })

@@ -22,7 +22,7 @@ const canCreateMeeting = (role: UserRole) =>
   role === 'branch_manager'
 
 export const MeetingsPage: React.FC = () => {
-  const { currentUser, allUsers } = useAuth()
+  const { currentUser, allUsers, isBackendMode } = useAuth()
   const { refreshNotifications } = useNotifications()
   const queryClient = useQueryClient()
   const [kind, setKind] = useState<'meeting' | 'event'>('meeting')
@@ -37,25 +37,29 @@ export const MeetingsPage: React.FC = () => {
   const [higherInviteReason, setHigherInviteReason] = useState('')
   const [notice, setNotice] = useState('')
 
-  const { data: meetings = [], isLoading } = useQuery({
+  const { data: meetings = [], isLoading, isError } = useQuery({
     queryKey: ['meetings', currentUser.id],
     queryFn: () => api.meetings.list(currentUser),
   })
-  const { data: staff = [] } = useQuery({
+  const { data: staff = [], isError: staffError, isSuccess: staffLoaded } = useQuery({
     queryKey: ['meeting-invitees'],
-    queryFn: () => api.staff.list(),
+    queryFn: () => api.staff.list(isBackendMode
+      ? { include_admins: true, is_active: true, all_pages: true }
+      : undefined),
+    enabled: !isBackendMode || currentUser.role === 'super_admin',
   })
 
   const staffById = new Map([...allUsers, ...staff].map((user) => [user.id, user]))
   const uniqueInvitees = new Map<string, (typeof staff)[number]>()
   for (const user of staffById.values()) {
-    const key = `${user.name.trim().toLowerCase()}:${user.role}`
+    const key = isBackendMode ? user.id : `${user.name.trim().toLowerCase()}:${user.role}`
     if (!uniqueInvitees.has(key)) uniqueInvitees.set(key, user)
   }
   const visibleInvitees = [...uniqueInvitees.values()].filter((user) =>
     user.is_active &&
     user.id !== currentUser.id &&
     (
+      isBackendMode && currentUser.role === 'super_admin' ||
       canViewStaffMember(currentUser, user) ||
       USER_ROLE_RANK[user.role] > USER_ROLE_RANK[currentUser.role]
     )
@@ -75,7 +79,9 @@ export const MeetingsPage: React.FC = () => {
       setDescription('')
       setInviteeIds([])
       setHigherInviteReason('')
-      setNotice(`Invitation sent to ${result.notified_user_ids.length} staff member(s).`)
+      setNotice(isBackendMode
+        ? `In-app invitations created for ${result.notified_user_ids.length} user(s).`
+        : `Invitation sent to ${result.notified_user_ids.length} staff member(s).`)
     },
     onError: (error) => setNotice(error instanceof Error ? error.message : 'Unable to create the meeting or event.'),
   })
@@ -126,12 +132,14 @@ export const MeetingsPage: React.FC = () => {
 
       {notice && <p role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">{notice}</p>}
 
-      {canCreateMeeting(currentUser.role) && (
+      {(isBackendMode ? currentUser.role === 'super_admin' : canCreateMeeting(currentUser.role)) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Create a meeting or event</CardTitle>
             <CardDescription className="text-xs">
-              Higher-ranking invitees receive a request with your reason and can accept or decline.
+              {isBackendMode
+                ? 'Invite active users; notifications appear in the app. A meeting can include up to 200 invitees.'
+                : 'Higher-ranking invitees receive a request with your reason and can accept or decline.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -146,9 +154,12 @@ export const MeetingsPage: React.FC = () => {
                 </label>
                 <label className="text-xs font-semibold text-slate-700">
                   Audience
-                  <select value={audience} onChange={(event) => setAudience(event.target.value as MeetingAudience)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
-                    <option value="scoped_team">My scoped team</option>
-                    {canChooseGroupAudience && <option value="company_managers_hq">Company managers & head office</option>}
+                  <select value={audience} onChange={(event) => {
+                    setAudience(event.target.value as MeetingAudience)
+                    if (isBackendMode) setInviteeIds([])
+                  }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                    <option value="scoped_team">{isBackendMode ? 'Selected users' : 'My scoped team'}</option>
+                    {!isBackendMode && canChooseGroupAudience && <option value="company_managers_hq">Company managers & head office</option>}
                     {canChooseGroupAudience && <option value="group_wide">All active staff group-wide</option>}
                   </select>
                 </label>
@@ -175,12 +186,12 @@ export const MeetingsPage: React.FC = () => {
                   <Input value={location} onChange={(event) => setLocation(event.target.value)} />
                 </label>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              {(!isBackendMode || audience === 'scoped_team') && <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs font-semibold text-slate-700">
                     {audience === 'scoped_team'
-                      ? 'Optional invitees (Ctrl/Cmd-click to select multiple)'
+                      ? `${isBackendMode ? 'Select invitees' : 'Optional invitees'} (Ctrl/Cmd-click to select multiple)`
                       : 'Request attendance from higher-ranking officers (optional)'}
-                    <select multiple size={5} value={inviteeIds} onChange={changeInvitees} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 text-xs">
+                    <select required={isBackendMode} multiple size={5} value={inviteeIds} onChange={changeInvitees} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 text-xs">
                       {visibleInvitees
                         .filter((user) =>
                           audience === 'scoped_team' ||
@@ -193,7 +204,10 @@ export const MeetingsPage: React.FC = () => {
                       ))}
                     </select>
                   </label>
-              </div>
+              </div>}
+              {isBackendMode && staffError && (
+                <p role="alert" className="text-xs text-rose-700">Unable to load invitees. Reload the page and try again.</p>
+              )}
               {hasHigherInvitee && (
                 <label className="block text-xs font-semibold text-slate-700">
                   Reason the higher-ranking officer is needed
@@ -206,8 +220,8 @@ export const MeetingsPage: React.FC = () => {
                   Include branch managers.
                 </label>
               )}
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Sending invitations...' : 'Create and notify invitees'}
+              <Button type="submit" disabled={createMutation.isPending || (isBackendMode && !staffLoaded)}>
+                {createMutation.isPending ? 'Creating invitations...' : 'Create and notify invitees'}
               </Button>
             </form>
           </CardContent>
@@ -218,6 +232,8 @@ export const MeetingsPage: React.FC = () => {
         <h3 className="text-sm font-bold text-slate-800">Your meetings and invitations</h3>
         {isLoading ? (
           <p className="text-sm text-slate-500">Loading meetings...</p>
+        ) : isError ? (
+          <p role="alert" className="text-sm text-rose-700">Unable to load meetings. Reload the page and try again.</p>
         ) : meetings.length === 0 ? (
           <Card><CardContent className="py-8 text-center text-sm text-slate-500">No meetings or invitations yet.</CardContent></Card>
         ) : meetings.map((meeting) => {
@@ -239,20 +255,21 @@ export const MeetingsPage: React.FC = () => {
                     <Users className="h-3 w-3" /> Organized by {meeting.organizer_name}
                     {meeting.location && <><MapPin className="ml-2 h-3 w-3" />{meeting.location}</>}
                   </p>
-                  {invite?.status === 'pending_response' && (
+                  {invite?.status === 'pending_response' && meeting.higher_invite_reason && (
                     <p className="text-[11px] text-amber-700">Reason for attendance request: {meeting.higher_invite_reason}</p>
                   )}
                   {meeting.invitees.length > 0 && (
                     <p className="text-[10px] text-slate-400">
                       {meeting.invitees.filter((item) => item.status === 'accepted').length} accepted · {' '}
-                      {meeting.invitees.filter((item) => item.status === 'pending_response').length} awaiting response
+                      {meeting.invitees.filter((item) => item.status === 'pending_response'
+                        || (isBackendMode && item.status === 'invited')).length} awaiting response
                     </p>
                   )}
                 </div>
-                {invite?.status === 'pending_response' && (
+                {(invite?.status === 'pending_response' || (isBackendMode && invite?.status === 'invited')) && (
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => respondMutation.mutate({ meetingId: meeting.id, response: 'accepted' })}>Accept</Button>
-                    <Button size="sm" variant="outline" onClick={() => respondMutation.mutate({ meetingId: meeting.id, response: 'declined' })}>Decline</Button>
+                    <Button size="sm" disabled={respondMutation.isPending} onClick={() => respondMutation.mutate({ meetingId: meeting.id, response: 'accepted' })}>Accept</Button>
+                    <Button size="sm" variant="outline" disabled={respondMutation.isPending} onClick={() => respondMutation.mutate({ meetingId: meeting.id, response: 'declined' })}>Decline</Button>
                   </div>
                 )}
               </CardContent>

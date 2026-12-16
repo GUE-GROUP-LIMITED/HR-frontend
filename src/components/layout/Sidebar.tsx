@@ -194,7 +194,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
             )}
           </NavLink>
 
-          {!isBackendMode && (
             <NavLink
               to="/meetings"
               className={({ isActive }) =>
@@ -213,7 +212,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
                 </div>
               )}
             </NavLink>
-          )}
 
           {canAccessOperations && (
               <NavLink

@@ -130,8 +130,11 @@ export interface BackendNotification {
   id: string
   user_id?: string | null
   title: string
-  message: string
-  type?: NotificationItem['type']
+  message?: string
+  body?: string
+  type?: string
+  entity?: string | null
+  entity_id?: string | null
   link?: string | null
   read_at?: string | null
   is_read?: boolean
@@ -500,13 +503,15 @@ export function mapBackendStaffPerformance(
 }
 
 export function mapBackendNotification(notification: BackendNotification): NotificationItem {
+  const type = notification.type
   return {
     id: notification.id,
     user_id: notification.user_id ?? undefined,
     title: notification.title,
-    message: notification.message,
-    type: notification.type || 'info',
-    link: notification.link ?? undefined,
+    message: notification.body ?? notification.message ?? '',
+    type: type === 'warning' || type === 'success' || type === 'urgent' ? type : 'info',
+    link: notification.link ?? (notification.entity === 'meeting' && notification.entity_id
+      ? `/meetings?meeting=${encodeURIComponent(notification.entity_id)}` : undefined),
     is_read: notification.is_read ?? Boolean(notification.read_at),
     created_at: notification.created_at,
   }

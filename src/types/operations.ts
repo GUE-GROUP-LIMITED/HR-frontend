@@ -65,16 +65,16 @@ export interface StaffMeeting {
   description: string
   starts_at: string
   ends_at: string
-  location?: string
+  location?: string | null
   organizer_id: string
   organizer_name: string
   organizer_role: UserRole
   source_company_id: string
-  source_unit_id?: string
-  source_work_location?: string
+  source_unit_id?: string | null
+  source_work_location?: string | null
   audience: MeetingAudience
   include_branch_managers: boolean
-  higher_invite_reason?: string
+  higher_invite_reason?: string | null
   invitees: MeetingInvitee[]
   created_at: string
 }

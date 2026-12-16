@@ -85,7 +85,7 @@ const AppShell: React.FC = () => {
             <Route path="inbox" element={<InboxPage />} />
             <Route path="staff-dashboard" element={<StaffDashboardPage />} />
             <Route path="profile" element={<ProfilePage key={currentUser.id} />} />
-            {!isBackendMode && <Route path="meetings" element={<MeetingsPage />} />}
+            <Route path="meetings" element={<MeetingsPage />} />
             <Route path="staff-management" element={
               <PermissionPage permission="view_staff"><StaffManagementPage /></PermissionPage>
             } />
