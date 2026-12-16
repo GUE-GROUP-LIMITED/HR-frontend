@@ -71,6 +71,34 @@ describe('Live staff details', () => {
     })
   })
 
+  it('transfers active staff using live destinations and the original assignment', async () => {
+    const active = { ...employee, is_active: true }
+    vi.spyOn(api.staff, 'list').mockResolvedValue([active])
+    vi.spyOn(api.categories, 'list').mockResolvedValue([])
+    vi.spyOn(api.monitoring, 'getStaffList').mockResolvedValue([])
+    const transfer = vi.spyOn(api.staff, 'transfer').mockResolvedValue({
+      staff: active, email_status: 'queued', letter_text: 'Transfer notice',
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: employee.name }, { timeout: 30000 }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Transfer' })[1])
+    await screen.findByRole('option', { name: 'GUE Cyber' }, { timeout: 30000 })
+    fireEvent.change(screen.getByLabelText('Destination company'), { target: { value: 'gue-cyber' } })
+    fireEvent.change(screen.getByLabelText('Destination unit'), { target: { value: 'cyber-gboko' } })
+    fireEvent.change(screen.getByLabelText('Work location'), { target: { value: 'Abuja' } })
+    fireEvent.change(screen.getByLabelText('Transfer reason'), { target: { value: 'Reassignment' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(transfer).toHaveBeenCalledWith(
+      employee.id,
+      expect.objectContaining({
+        company_id: 'gue-cyber', unit_id: 'cyber-gboko', work_location: 'Abuja',
+        expected_assignment: { company_id: 'GUE Cyber', unit_id: 'Support', work_location: 'Makurdi' },
+      }),
+      admin,
+    ))
+    expect(await screen.findByText(/notice is queued for email delivery/)).toBeInTheDocument()
+  })
+
   it('allows super admins to edit HR profiles without staff status controls', async () => {
     currentUser = { ...admin, id: 'super', role: 'super_admin' }
     const list = vi.spyOn(api.staff, 'list').mockResolvedValue([{ ...admin, id: 'another-admin' }])

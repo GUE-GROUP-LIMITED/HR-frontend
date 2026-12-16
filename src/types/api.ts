@@ -149,6 +149,11 @@ export interface StaffTransferPayload {
   job_title?: string
   effective_date: string
   reason: string
+  expected_assignment?: {
+    company_id: string | null
+    unit_id: string | null
+    work_location: string | null
+  }
 }
 
 export interface StaffTerminationDecision {
@@ -178,7 +183,7 @@ export interface MeetingCreateResult {
 
 export interface StaffTransferResult {
   staff: User
-  email_status: 'sent' | 'simulated'
+  email_status: 'sent' | 'simulated' | 'queued'
   letter_text: string
 }
 

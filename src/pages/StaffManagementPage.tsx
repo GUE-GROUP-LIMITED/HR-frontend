@@ -220,6 +220,7 @@ export const StaffManagementPage: React.FC = () => {
   const [selectedAccessRole, setSelectedAccessRole] = useState<BackendRole>('staff')
   const [additionalDuties, setAdditionalDuties] = useState('')
   const [transferValues, setTransferValues] = useState({
+    company_id: '',
     unit_id: '',
     work_location: '',
     department: '',
@@ -411,10 +412,12 @@ export const StaffManagementPage: React.FC = () => {
   const transferStaffMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: StaffTransferPayload }) =>
       api.staff.transfer(id, payload, currentUser),
-    onSuccess: ({ staff }) => {
+    onSuccess: ({ staff, email_status }) => {
       refreshStaff()
       setStaffAction(null)
-      setActionNotice(`${staff.name} transferred. The transfer letter email is simulated in this demo.`)
+      setActionNotice(email_status === 'queued'
+        ? `${staff.name} transferred. The transfer notice is queued for email delivery.`
+        : `${staff.name} transferred. The transfer letter email is simulated in this demo.`)
       setActionError('')
     },
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to transfer staff.'),
@@ -490,6 +493,7 @@ export const StaffManagementPage: React.FC = () => {
     setAdditionalDuties((staff.additional_roles ?? []).join('\n'))
     setCategoriesChanged(false)
     setTransferValues({
+      company_id: staff.company_id || '',
       unit_id: staff.unit_id || staff.company_id || '',
       work_location: staff.work_location || '',
       department: staff.department || '',
@@ -550,6 +554,28 @@ export const StaffManagementPage: React.FC = () => {
         changeRoleMutation.mutate({ id: staff.id, role: selectedAccessRole, expectedRole: staff.role })
       }
     } else if (action === 'transfer') {
+      if (isBackendMode) {
+        const company = organization?.companies.find((item) => item.id === transferValues.company_id && item.is_active)
+        const unit = organization?.units.find((item) => item.id === transferValues.unit_id
+          && item.is_active && item.company_id === company?.id)
+        const location = organization?.locations.find((item) => item.name === transferValues.work_location && item.is_active)
+        if (!company || !unit || !location) {
+          setActionError('Choose an active company, its unit, and a work location.')
+          return
+        }
+        transferStaffMutation.mutate({
+          id: staff.id,
+          payload: {
+            ...transferValues,
+            expected_assignment: {
+              company_id: staff.company_id ?? null,
+              unit_id: staff.unit_id ?? null,
+              work_location: staff.work_location ?? null,
+            },
+          },
+        })
+        return
+      }
       const destination = GROUP_ENTITIES.find((entity) =>
         entity.id === transferValues.unit_id &&
         entity.status === 'active' &&
@@ -650,7 +676,7 @@ export const StaffManagementPage: React.FC = () => {
 
       <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
         {isBackendMode
-          ? 'The directory uses backend staff records. Payroll processing is not yet connected; use test data in this development environment.'
+          ? 'The directory uses backend staff records. Payroll processing is not yet connected.'
           : 'Workbook-backed employee names and job descriptions are included for development. Payroll account numbers and signatures use dummy placeholders.'}
       </div>
 
@@ -852,11 +878,13 @@ export const StaffManagementPage: React.FC = () => {
                           <Button variant="outline" size="sm" onClick={() => openStaffAction('edit', staff)} className="h-8 gap-1 text-[10px]">
                             <Pencil className="h-3 w-3" /> Edit
                           </Button>
+                          {staff.is_active && (!isBackendMode || staff.role === 'staff' || currentUser.role === 'super_admin') && (
+                            <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
+                              <ArrowRightLeft className="h-3 w-3" /> Transfer
+                            </Button>
+                          )}
                           {staff.is_active && !isBackendMode && (
                             <>
-                              <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
-                                <ArrowRightLeft className="h-3 w-3" /> Transfer
-                              </Button>
                               <Button variant="outline" size="sm" onClick={() => openStaffAction('promote', staff)} className="h-8 gap-1 text-[10px]">
                                 <Award className="h-3 w-3" /> Promote
                               </Button>
@@ -999,9 +1027,11 @@ export const StaffManagementPage: React.FC = () => {
                     }
                   }}>{detailStaff.is_active ? 'Deactivate access' : 'Activate access'}</Button>
                 )}
+                {detailStaff.is_active && (!isBackendMode || detailStaff.role === 'staff' || currentUser.role === 'super_admin') && (
+                  <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
+                )}
                 {detailStaff.is_active && !isBackendMode && (
                   <>
-                    <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
                     <Button type="button" variant="outline" onClick={() => openStaffAction('promote', detailStaff)}>Promote</Button>
                     {detailStaff.role !== 'super_admin' && (
                       <Button type="button" variant="outline" onClick={() => openStaffAction('terminate', detailStaff)}>Request termination</Button>
@@ -1233,7 +1263,38 @@ export const StaffManagementPage: React.FC = () => {
 
             {staffAction.action === 'transfer' && (
               <>
-                <label className="block text-xs font-semibold text-slate-700">
+                {isBackendMode ? (
+                  <>
+                    <p className="text-xs text-slate-600">
+                      Transfers take effect immediately. The notice is queued for email delivery.
+                    </p>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Destination company
+                      <select required disabled={!organization} value={transferValues.company_id}
+                        onChange={(event) => setTransferValues((value) => ({
+                          ...value, company_id: event.target.value, unit_id: '',
+                        }))} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value="">Select a company</option>
+                        {organization?.companies.filter((item) => item.is_active).map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Destination unit
+                      <select required disabled={!organization} value={transferValues.unit_id}
+                        onChange={(event) => setTransferValues((value) => ({ ...value, unit_id: event.target.value }))}
+                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value="">Select a unit</option>
+                        {organization?.units.filter((item) => item.is_active && item.company_id === transferValues.company_id)
+                          .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                    {organizationError && <p role="alert" className="text-xs text-red-700">
+                      Unable to load the organization directory. Reload and try again.
+                    </p>}
+                  </>
+                ) : <label className="block text-xs font-semibold text-slate-700">
                   Destination company or operating unit
                   <select required value={transferValues.unit_id} onChange={(event) =>
                     setTransferValues((value) => ({ ...value, unit_id: event.target.value }))
@@ -1242,13 +1303,20 @@ export const StaffManagementPage: React.FC = () => {
                       entity.status === 'active' && entity.type !== 'holding'
                     ).map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}
                   </select>
-                </label>
+                </label>}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs font-semibold text-slate-700">
                     Work location
-                    <Input required value={transferValues.work_location} onChange={(event) =>
+                    {isBackendMode ? <select required disabled={!organization} value={transferValues.work_location}
+                      onChange={(event) => setTransferValues((value) => ({ ...value, work_location: event.target.value }))}
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                      <option value="">Select a location</option>
+                      {organization?.locations.filter((item) => item.is_active).map((item) => (
+                        <option key={item.id} value={item.name}>{item.name}</option>
+                      ))}
+                    </select> : <Input required value={transferValues.work_location} onChange={(event) =>
                       setTransferValues((value) => ({ ...value, work_location: event.target.value }))
-                    } />
+                    } />}
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
                     Department
@@ -1268,7 +1336,8 @@ export const StaffManagementPage: React.FC = () => {
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
                     Effective date
-                    <Input required type="date" value={transferValues.effective_date} onChange={(event) =>
+                    <Input required type="date" max={isBackendMode ? new Date().toISOString().slice(0, 10) : undefined}
+                      value={transferValues.effective_date} onChange={(event) =>
                       setTransferValues((value) => ({ ...value, effective_date: event.target.value }))
                     } />
                   </label>

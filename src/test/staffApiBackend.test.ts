@@ -154,6 +154,26 @@ describe('Live staff API payloads', () => {
     expect(patch).toHaveBeenCalledWith('/staff/staff-1/contact-details', { address: 'Updated address' })
   })
 
+  it('posts transfers to the live backend and maps the returned staff profile', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {
+      staff: { id: 's1', name: 'Employee', email: 'employee@example.test', role: 'staff', is_active: true },
+      email_status: 'queued', letter_text: 'Notice',
+    } } })
+    const payload = {
+      company_id: 'c1', unit_id: 'u1', work_location: 'Makurdi',
+      department: 'Engineering', effective_date: '2026-01-01', reason: 'Transfer',
+      expected_assignment: { company_id: null, unit_id: null, work_location: null },
+    }
+    const result = await api.staff.transfer('s1', payload, {
+      id: 'hr', name: 'HR', email: 'hr@example.test', role: 'hr', is_active: true, created_at: '2026-01-01',
+    })
+    expect(post).toHaveBeenCalledWith('/staff/s1/transfer', payload)
+    expect(result).toMatchObject({ staff: { id: 's1', name: 'Employee' }, email_status: 'queued' })
+  })
+
   it('sends an expected role when changing a user access role', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

@@ -757,7 +757,8 @@ export const api = {
       actor: User
     ): Promise<StaffTransferResult> => {
       if (USE_MOCK_API) return MockApiService.transferStaff(id, payload, actor)
-      throw new Error('Staff transfers are not part of the HR Contact Hub API')
+      const response = await apiClient.post(`/staff/${id}/transfer`, payload)
+      return { ...response.data.data, staff: mapBackendUser(response.data.data.staff as BackendUser) }
     },
     requestTermination: async (id: string, reason: string, actor: User) => {
       if (USE_MOCK_API) return MockApiService.requestStaffTermination(id, reason, actor)
