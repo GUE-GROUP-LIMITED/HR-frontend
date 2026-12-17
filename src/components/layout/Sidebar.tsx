@@ -40,7 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
   const { currentUser, role, logout, isBackendMode } = useAuth()
   const { unreadCount } = useNotifications()
   const navigate = useNavigate()
-  const canAccessPayroll = !isBackendMode && hasPermission(currentUser, 'view_payroll')
+  const canAccessPayroll = hasPermission(currentUser, 'view_payroll')
   const canAccessStaff = hasPermission(currentUser, 'view_staff')
   const canAccessOperations = hasPermission(currentUser, 'view_operations')
   const canAccessMonitoring = hasPermission(currentUser, 'view_monitoring')

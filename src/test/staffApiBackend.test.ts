@@ -145,6 +145,23 @@ describe('Live staff API payloads', () => {
     })
   })
 
+  it('uses live payroll period, line, and approval endpoints', async () => {
+    vi.stubEnv('MODE', 'development')
+    vi.stubEnv('VITE_USE_MOCK_API', 'false')
+    const { api, apiClient } = await import('@/services/api')
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: [] } })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
+    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: {} } })
+    await api.payroll.listPeriods()
+    await api.payroll.createPeriod('2026-12')
+    await api.payroll.updateLine('payroll_2026-12', 'line_staff1', { allowance: 5000 })
+    await api.payroll.approvePeriod('payroll_2026-12')
+    expect(get).toHaveBeenCalledWith('/payroll/periods')
+    expect(post).toHaveBeenNthCalledWith(1, '/payroll/periods', { period: '2026-12' })
+    expect(patch).toHaveBeenCalledWith('/payroll/periods/payroll_2026-12/lines/line_staff1', { allowance: 5000 })
+    expect(post).toHaveBeenNthCalledWith(2, '/payroll/periods/payroll_2026-12/group-approval')
+  })
+
   it('updates only the supplied contact details', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')

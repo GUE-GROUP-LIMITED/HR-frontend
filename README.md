@@ -40,7 +40,7 @@ For backend integration, implement `POST /external-requests` with `{ category_id
 
 The live frontend supports creating internal requests and external tracking records. Staff can see their own requests; HR and Super Admin can see all requests. External records remain tracking-only and cannot send email to the external organization.
 
-The **Payroll** page retains the workbook's October payroll rows as reference data and creates a current-month draft from the current roster with zeroed pay fields for entry. Current staff records include company and employee work locations, which are also included in payroll CSV exports. Account numbers are replaced with `0000000000`; bank and signature fields use demo placeholders, and no signature marks are imported.
+The live **Payroll** page creates server-side monthly periods from active staff records. Base salary defaults come from the staff qualification: FSLC ₦20,000, SSCE ₦25,000, ND ₦30,000, and HND/BSc ₦35,000; missing or unrecognized qualifications default to ₦20,000. HR and Super Admin can edit basic salary, deductions, backlog and allowances; Super Admin alone gives final approval and locks the period. The demo Payroll page remains available for browser-only scenario testing. Account numbers are displayed only by their final four digits and full account numbers are never returned by payroll APIs.
 
 Staff with unit-scoped payroll-entry permission can update payroll fields and submit a draft. The approval flow is **payroll entry → West Africa Schools unit head → subsidiary head → group head**. Staff assigned Billing & Invoices and Technical & Customer Support duties can enter payroll only for their permitted unit; these duty labels do not grant approval or export rights. The subsidiary submission appears in the central preview before final group approval. Demo personas include unit-scoped payroll-entry staff, assigned company and branch managers, and the GMD. Approved company payrolls can be downloaded as CSV or shared through the browser's share/clipboard feature. Workflow changes are held in page memory and reset on reload.
 
@@ -170,8 +170,7 @@ roles, and employment details remain administrator-managed.
 
 Employees can save their own bank details from **My profile** after confirming
 their password. The API stores these separately and displays only the last four
-account digits. These records are not yet used by the demo payroll workflow;
-use test data in development.
+account digits. Live payroll periods read these records and display only the bank name and final four account digits. Payslip email delivery is not yet confirmed; do not treat a queued or draft payroll as delivered.
 
 The backend supports the core contact hub but does not yet implement all of the
 group-operation workflows and scoped roles shown in the demo. Those workflows must

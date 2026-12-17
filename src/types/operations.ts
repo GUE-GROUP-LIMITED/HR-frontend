@@ -183,3 +183,32 @@ export interface PayrollPeriod {
     sentAt: string
   }
 }
+
+export interface LivePayrollLine {
+  id: string
+  staff_id: string
+  staff_name: string
+  company_id: string | null
+  unit_id: string | null
+  work_location: string | null
+  department: string | null
+  job_title: string | null
+  qualification: string | null
+  basic_salary: number
+  deduction: number
+  backlog: number
+  allowance: number
+  net_salary: number
+  bank_name: string | null
+  account_last_four: string | null
+}
+
+export interface LivePayrollPeriod {
+  id: string
+  period: string
+  status: 'draft' | 'group_approved'
+  created_at: string
+  group_approved_at: string | null
+  approved_by: string | null
+  lines: LivePayrollLine[]
+}

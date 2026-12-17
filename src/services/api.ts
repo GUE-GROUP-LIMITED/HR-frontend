@@ -35,7 +35,7 @@ import {
   StaffPerformanceSummary,
   DashboardOverviewStats,
 } from '@/types'
-import { LiveOperationStatus, LiveOperationWorkItem, StaffMeeting, StaffTerminationRequest } from '@/types/operations'
+import { LiveOperationStatus, LiveOperationWorkItem, LivePayrollPeriod, StaffMeeting, StaffTerminationRequest } from '@/types/operations'
 import { PayrollPeriod } from '@/types/operations'
 import {
   CandidateApplication,
@@ -509,6 +509,26 @@ export const api = {
   },
 
   payroll: {
+    listPeriods: async (): Promise<LivePayrollPeriod[]> => {
+      const response = await apiClient.get('/payroll/periods')
+      return response.data.data
+    },
+    createPeriod: async (period: string): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.post('/payroll/periods', { period })
+      return response.data.data
+    },
+    updateLine: async (
+      periodId: string,
+      lineId: string,
+      values: { basic_salary?: number; deduction?: number; backlog?: number; allowance?: number }
+    ): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.patch(`/payroll/periods/${periodId}/lines/${lineId}`, values)
+      return response.data.data
+    },
+    approvePeriod: async (periodId: string): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.post(`/payroll/periods/${periodId}/group-approval`)
+      return response.data.data
+    },
     approveGroup: async (period: PayrollPeriod, actor: User): Promise<PayrollPeriod> => {
       if (USE_MOCK_API) return MockApiService.approveGroupPayroll(period, actor)
       throw new Error('Payroll approval is not part of the HR Contact Hub API')
