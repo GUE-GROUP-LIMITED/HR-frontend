@@ -680,12 +680,6 @@ export const StaffManagementPage: React.FC = () => {
         </div>}
       </div>
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-        {isBackendMode
-          ? 'The directory uses backend staff records. Payroll qualification defaults and adjustments are managed in the Payroll section.'
-          : 'Workbook-backed employee names and job descriptions are included for development. Payroll account numbers and signatures use dummy placeholders.'}
-      </div>
-
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-soft flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
