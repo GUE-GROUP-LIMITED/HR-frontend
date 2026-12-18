@@ -4,6 +4,7 @@ import { Building2, Loader2, LogIn } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 
 export const LoginPage: React.FC = () => {
   const { loginWithPassword } = useAuth()
@@ -54,9 +55,8 @@ export const LoginPage: React.FC = () => {
           </label>
           <label className="block text-xs font-semibold text-slate-700">
             Password
-            <Input
+            <PasswordInput
               required
-              type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Enter your password"

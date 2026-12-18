@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Building2, KeyRound, Loader2 } from 'lucide-react'
 import { api } from '@/services/api'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 
 export const ResetPasswordPage: React.FC = () => {
   const [searchParams] = useSearchParams()
@@ -59,9 +59,8 @@ export const ResetPasswordPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           <label className="block text-xs font-semibold text-slate-700">
             New password
-            <Input
+            <PasswordInput
               required
-              type="password"
               minLength={8}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -70,9 +69,8 @@ export const ResetPasswordPage: React.FC = () => {
           </label>
           <label className="block text-xs font-semibold text-slate-700">
             Confirm password
-            <Input
+            <PasswordInput
               required
-              type="password"
               minLength={8}
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
