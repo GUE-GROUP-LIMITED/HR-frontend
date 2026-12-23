@@ -23,7 +23,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { MessageDetailDrawer } from '@/components/inbox/MessageDetailDrawer'
 import { useStaggerFade } from '@/lib/gsap'
 import { getStatusConfig, timeAgo, formatDateTime } from '@/lib/utils'
-import { Message, MessageResponse } from '@/types'
+import { MessageResponse } from '@/types'
 
 export const StaffDashboardPage: React.FC = () => {
   const { currentUser, role } = useAuth()
@@ -33,18 +33,33 @@ export const StaffDashboardPage: React.FC = () => {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
 
   const { data: dashboardData, isLoading } = useQuery({
-    queryKey: ['staff', 'dashboard', currentUser.id],
-    queryFn: () => api.staff.getDashboard(currentUser.id),
+    queryKey: ['me', 'dashboard', currentUser.id],
+    queryFn: () => api.me.dashboard(currentUser),
+  })
+
+  const { data: messagesData, isLoading: isMessagesLoading } = useQuery({
+    queryKey: ['me', 'messages', currentUser.id, activeTab],
+    queryFn: () =>
+      api.me.messages(currentUser, {
+        status: activeTab,
+        limit: 50,
+      }),
+  })
+
+  const { data: responsesData } = useQuery({
+    queryKey: ['me', 'responses', currentUser.id],
+    queryFn: () => api.me.responses(currentUser, { limit: 20 }),
+  })
+
+  const { data: performance } = useQuery({
+    queryKey: ['me', 'performance', currentUser.id],
+    queryFn: () => api.me.performance(currentUser),
   })
 
   const summary = dashboardData?.summary
-  const myMessages = dashboardData?.messages || []
-  const myResponses = dashboardData?.responses || []
-
-  const filteredMessages = myMessages.filter((m: Message) => {
-    if (activeTab === 'all') return true
-    return m.status === activeTab
-  })
+  const myMessages = messagesData?.data || []
+  const myResponses = responsesData?.data || []
+  const isLoadingMessages = isLoading || isMessagesLoading
 
   return (
     <div className="space-y-6">
@@ -171,17 +186,17 @@ export const StaffDashboardPage: React.FC = () => {
           </div>
 
           <Card className="border-slate-200/80 overflow-hidden">
-            {isLoading ? (
+            {isLoadingMessages ? (
               <div className="py-12 flex items-center justify-center">
                 <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin" />
               </div>
-            ) : filteredMessages.length === 0 ? (
+            ) : myMessages.length === 0 ? (
               <div className="py-12 text-center text-slate-400 text-xs">
                 No inquiries assigned to you matching this filter.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredMessages.map((msg: Message) => {
+                {myMessages.map((msg) => {
                   const statusConfig = getStatusConfig(msg.status)
                   return (
                     <div
@@ -240,6 +255,41 @@ export const StaffDashboardPage: React.FC = () => {
 
         {/* Right: My Response History (col 4) */}
         <div className="lg:col-span-4 space-y-4">
+          {performance && (
+            <Card className="border-slate-200/80 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900">Performance Snapshot</h3>
+                <Badge variant="info" className="text-[10px]">Backend</Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Open</p>
+                  <p className="mt-1 font-black text-amber-600">{performance.open_count}</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Replied</p>
+                  <p className="mt-1 font-black text-blue-600">{performance.replied_count}</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Resolved</p>
+                  <p className="mt-1 font-black text-emerald-600">{performance.resolved_count}</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Overdue</p>
+                  <p className="mt-1 font-black text-rose-600">{performance.overdue_count}</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Avg Reply</p>
+                  <p className="mt-1 font-black text-slate-900">{performance.avg_first_response_hours}h</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Satisfaction</p>
+                  <p className="mt-1 font-black text-slate-900">{performance.satisfaction_score}%</p>
+                </div>
+              </div>
+            </Card>
+          )}
+
           <h3 className="text-base font-bold text-slate-900">Recent Replies Sent</h3>
 
           <Card className="border-slate-200/80 p-4 space-y-3">

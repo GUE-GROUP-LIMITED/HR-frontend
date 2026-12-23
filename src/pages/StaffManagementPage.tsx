@@ -411,6 +411,17 @@ export const StaffManagementPage: React.FC = () => {
     },
   })
 
+  const setStaffStatusMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      api.staff.update(id, { is_active: isActive }, currentUser),
+    onSuccess: (staff) => {
+      refreshStaff()
+      setActionNotice(`${staff.name} ${staff.is_active ? 'activated' : 'deactivated'}.`)
+      setActionError('')
+    },
+    onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to update staff status.'),
+  })
+
   const transferStaffMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: StaffTransferPayload }) =>
       api.staff.transfer(id, payload, currentUser),
@@ -472,7 +483,7 @@ export const StaffManagementPage: React.FC = () => {
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to review termination request.'),
   })
 
-  const openStaffAction = (action: StaffAction, staff: User) => {
+  const openStaffAction = async (action: StaffAction, staff: User) => {
     const today = new Date().toISOString().slice(0, 10)
     setActionNotice('')
     setActionError('')
@@ -493,7 +504,7 @@ export const StaffManagementPage: React.FC = () => {
       role: staff.role,
       category_ids: staff.categories ?? [],
       ...(currentUser.role === 'hr' || currentUser.role === 'super_admin'
-        ? { date_of_birth: staff.date_of_birth, hire_date: staff.hire_date }
+        ? { date_of_birth: detail.date_of_birth, hire_date: detail.hire_date }
         : {}),
     })
     setAdditionalDuties((staff.additional_roles ?? []).join('\n'))
@@ -706,12 +717,14 @@ export const StaffManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {!isBackendMode && terminationRequests && terminationRequests.length > 0 && (
+      {terminationRequests && terminationRequests.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-sm">Termination approvals</CardTitle>
             <CardDescription className="text-xs">
-              Access is disabled only after the final executive approval.
+              {isBackendMode
+                ? 'Approved terminations deactivate staff access immediately.'
+                : 'Access is disabled only after the final executive approval.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">

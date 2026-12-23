@@ -110,6 +110,11 @@ export const InboxPage: React.FC = () => {
       }, currentUser),
   })
 
+  const { data: messageStats } = useQuery({
+    queryKey: ['messages', 'stats', currentUser.id],
+    queryFn: () => api.messages.stats(currentUser),
+  })
+
   const { data: websites } = useQuery({
     queryKey: ['websites'],
     queryFn: () => api.websites.list(),
@@ -192,7 +197,7 @@ export const InboxPage: React.FC = () => {
         {
           category_id: requestCategoryId,
           target_unit_id: requestTargetUnitId,
-          assignee_id: requestAssigneeId,
+          assignee_id: requestAssigneeId || undefined,
           subject: requestSubject.trim(),
           message: requestMessage.trim(),
         },
@@ -783,7 +788,7 @@ export const InboxPage: React.FC = () => {
               Assign to *
             </label>
             <select
-              required
+              required={!isBackendMode}
               value={requestAssigneeId}
               onChange={(event) => setRequestAssigneeId(event.target.value)}
               className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
@@ -850,7 +855,7 @@ export const InboxPage: React.FC = () => {
                 internalRequestMutation.isPending ||
                 !requestCategoryId ||
                 !requestTargetUnitId ||
-                !requestAssigneeId
+                (!isBackendMode && !requestAssigneeId)
               }
               className="gap-2"
             >

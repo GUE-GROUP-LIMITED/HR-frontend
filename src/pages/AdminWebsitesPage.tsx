@@ -41,9 +41,18 @@ export const AdminWebsitesPage: React.FC = () => {
     },
   })
 
+  // Update website mutation
+  const updateMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      api.websites.update(id, { is_active: isActive }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['websites'] })
+    },
+  })
+
   // Create website mutation
   const createMutation = useMutation({
-    mutationFn: () => api.websites.create(name, domain),
+    mutationFn: () => api.websites.create({ name: name.trim(), domain: domain.trim() }),
     onSuccess: (website) => {
       setRevealedKey({ websiteId: website.id, key: website.site_key })
       queryClient.invalidateQueries({ queryKey: ['websites'] })
@@ -150,22 +159,38 @@ export const AdminWebsitesPage: React.FC = () => {
                   Registered: {formatDateTime(site.created_at)}
                 </span>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={rotateMutation.isPending}
-                  onClick={() => {
-                    if (confirm(`Rotate security key for ${site.name}? Existing integrations will need the new key.`)) {
-                      rotateMutation.mutate(site.id)
-                    }
-                  }}
-                  className="h-8 text-xs font-semibold text-slate-700"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 mr-1.5 ${rotateMutation.isPending ? 'animate-spin' : ''}`}
-                  />
-                  <span>Rotate Key</span>
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={updateMutation.isPending}
+                    onClick={() => {
+                      const next = !site.is_active
+                      if (confirm(`${next ? 'Activate' : 'Deactivate'} intake for ${site.name}?`)) {
+                        updateMutation.mutate({ id: site.id, isActive: next })
+                      }
+                    }}
+                    className="h-8 text-xs font-semibold text-slate-700"
+                  >
+                    {site.is_active ? 'Deactivate' : 'Activate'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={rotateMutation.isPending}
+                    onClick={() => {
+                      if (confirm(`Rotate security key for ${site.name}? Existing integrations will need the new key.`)) {
+                        rotateMutation.mutate(site.id)
+                      }
+                    }}
+                    className="h-8 text-xs font-semibold text-slate-700"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 mr-1.5 ${rotateMutation.isPending ? 'animate-spin' : ''}`}
+                    />
+                    <span>Rotate Key</span>
+                  </Button>
+                </div>
               </div>
               {(revealedKey?.websiteId === site.id || !site.site_key) && (
                 <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1">

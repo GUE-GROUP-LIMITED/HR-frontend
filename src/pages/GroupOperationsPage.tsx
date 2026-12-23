@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   ArrowRight,
@@ -18,8 +19,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { useAuth } from '@/contexts/AuthContext'
-import { GROUP_ENTITIES, INITIAL_OPERATIONAL_WORK } from '@/services/operationsData'
-import { GroupEntity, OperationalWorkItem, OperationalWorkStatus } from '@/types/operations'
+import { api, OPERATIONS_BACKEND_ENABLED } from '@/services/api'
+import { GroupEntity, OperationalWorkStatus } from '@/types/operations'
+import { CreateOperationalWorkItemPayload } from '@/types/api'
 import { hasPermission, hasScopedPermission } from '@/lib/access'
 
 const sectorIcons: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -37,13 +39,15 @@ const statusLabels: Record<OperationalWorkStatus, string> = {
   planned: 'Planned',
   in_progress: 'In progress',
   needs_review: 'Needs review',
+  blocked: 'Blocked',
   complete: 'Complete',
 }
 
-const statusVariants: Record<OperationalWorkStatus, 'secondary' | 'default' | 'warning' | 'success'> = {
+const statusVariants: Record<OperationalWorkStatus, 'secondary' | 'default' | 'warning' | 'success' | 'destructive'> = {
   planned: 'secondary',
   in_progress: 'default',
   needs_review: 'warning',
+  blocked: 'destructive',
   complete: 'success',
 }
 
@@ -56,26 +60,56 @@ const initialForm = {
 }
 
 export const GroupOperationsPage: React.FC = () => {
-  const { currentUser } = useAuth()
-  const [workItems, setWorkItems] = useState<OperationalWorkItem[]>(INITIAL_OPERATIONAL_WORK)
+  const { currentUser, isBackendMode } = useAuth()
+  const queryClient = useQueryClient()
   const [selectedEntityId, setSelectedEntityId] = useState('all')
   const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [form, setForm] = useState(initialForm)
   const canManage = hasPermission(currentUser, 'manage_operations')
+  const operationsLive = isBackendMode && OPERATIONS_BACKEND_ENABLED
+
+  const { data: groupEntities = [] } = useQuery({
+    queryKey: ['operations', 'entities'],
+    queryFn: () => api.operations.listEntities(),
+  })
+  const { data: workItems = [] } = useQuery({
+    queryKey: ['operations', 'work-items'],
+    queryFn: () => api.operations.listWorkItems(),
+  })
+
+  const createWorkItemMutation = useMutation({
+    mutationFn: (payload: CreateOperationalWorkItemPayload) =>
+      api.operations.createWorkItem(payload, currentUser),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['operations', 'work-items'] })
+      setCreateOpen(false)
+      setForm(initialForm)
+    },
+  })
+
+  const updateWorkItemMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: OperationalWorkStatus }) =>
+      api.operations.updateWorkItem(id, { status }, currentUser),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['operations', 'work-items'] })
+    },
+  })
+
   const canViewEntity = (entityId: string) => {
-    const entity = GROUP_ENTITIES.find((candidate) => candidate.id === entityId)
+    const entity = groupEntities.find((candidate) => candidate.id === entityId)
     if (!entity) return false
     const companyId = entity.type === 'operating_unit' ? entity.parentId ?? entity.id : entity.id
     const unitId = entity.type === 'operating_unit' ? entity.id : undefined
     return hasScopedPermission(currentUser, 'view_operations', companyId, unitId)
   }
-  const entities = GROUP_ENTITIES.filter(
-    (entity) => entity.type === 'subsidiary' && canViewEntity(entity.id)
+  const entities = groupEntities.filter(
+    (entity) => entity.type === 'subsidiary' && entity.is_active !== false && canViewEntity(entity.id)
   )
-  const operatingUnits = GROUP_ENTITIES.filter(
+  const operatingUnits = groupEntities.filter(
     (entity) =>
       entity.type === 'operating_unit' &&
+      entity.is_active !== false &&
       canViewEntity(entity.id)
   )
   const scopedOperatingUnits = operatingUnits.filter(
@@ -84,7 +118,7 @@ export const GroupOperationsPage: React.FC = () => {
   const portfolioEntities = [...entities, ...scopedOperatingUnits]
 
   const visibleWork = useMemo(() => {
-    const childIds = GROUP_ENTITIES
+    const childIds = groupEntities
       .filter((entity) => entity.parentId === selectedEntityId)
       .map((entity) => entity.id)
     return workItems.filter((item) => {
@@ -92,7 +126,7 @@ export const GroupOperationsPage: React.FC = () => {
         selectedEntityId === 'all' ||
         item.entityId === selectedEntityId ||
         childIds.includes(item.entityId)
-      const entity = GROUP_ENTITIES.find((candidate) => candidate.id === item.entityId)
+      const entity = groupEntities.find((candidate) => candidate.id === item.entityId)
       const companyId = entity?.type === 'operating_unit' ? entity.parentId ?? entity.id : item.entityId
       const unitId = entity?.type === 'operating_unit' ? entity.id : undefined
       const hasEntityAccess = hasScopedPermission(
@@ -109,7 +143,7 @@ export const GroupOperationsPage: React.FC = () => {
         entity?.name.toLowerCase().includes(query)
       return matchesEntity && matchesSearch && hasEntityAccess
     })
-  }, [currentUser, search, selectedEntityId, workItems])
+  }, [currentUser, groupEntities, search, selectedEntityId, workItems])
 
   const inProgressCount = visibleWork.filter((item) => item.status === 'in_progress').length
   const reviewCount = visibleWork.filter((item) => item.status === 'needs_review').length
@@ -118,7 +152,7 @@ export const GroupOperationsPage: React.FC = () => {
   const updateWorkStatus = (itemId: string, status: OperationalWorkStatus) => {
     const item = workItems.find((candidate) => candidate.id === itemId)
     if (!item) return
-    const entity = GROUP_ENTITIES.find((candidate) => candidate.id === item.entityId)
+    const entity = groupEntities.find((candidate) => candidate.id === item.entityId)
     const companyId = entity?.type === 'operating_unit' ? entity.parentId ?? entity.id : item.entityId
     const unitId = entity?.type === 'operating_unit' ? entity.id : undefined
     const canManageItem =
@@ -126,9 +160,7 @@ export const GroupOperationsPage: React.FC = () => {
       hasScopedPermission(currentUser, 'manage_operations', companyId, unitId)
     if (!canManageItem || (!canManage && status === 'complete')) return
 
-    setWorkItems((items) => items.map((candidate) => (
-      candidate.id === itemId ? { ...candidate, status } : candidate
-    )))
+    updateWorkItemMutation.mutate({ id: itemId, status })
   }
 
   const createWorkItem = (event: React.FormEvent) => {
@@ -136,19 +168,13 @@ export const GroupOperationsPage: React.FC = () => {
     if (!canManage) return
     if (!form.title.trim() || !form.workstream.trim() || !form.summary.trim()) return
 
-    setWorkItems((items) => [
-      {
-        ...form,
-        id: `op-demo-${Date.now()}`,
-        title: form.title.trim(),
-        workstream: form.workstream.trim(),
-        summary: form.summary.trim(),
-        status: 'planned',
-      },
-      ...items,
-    ])
-    setForm(initialForm)
-    setCreateOpen(false)
+    createWorkItemMutation.mutate({
+      entity_id: form.entityId,
+      title: form.title.trim(),
+      workstream: form.workstream.trim(),
+      summary: form.summary.trim(),
+      due_date: form.dueDate || undefined,
+    })
   }
 
   if (!hasPermission(currentUser, 'view_operations')) {
@@ -168,24 +194,35 @@ export const GroupOperationsPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">Group Operations</h2>
-            <Badge variant="outline">Demo</Badge>
+            {!operationsLive && <Badge variant="outline">Demo</Badge>}
           </div>
           <p className="mt-1 text-sm text-slate-500">
             A staged operations workspace across GUE Group’s eight subsidiaries.
           </p>
         </div>
         {canManage && (
-          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+          <Button
+            onClick={() => {
+              setForm((value) => ({
+                ...value,
+                entityId: portfolioEntities[0]?.id ?? value.entityId,
+              }))
+              setCreateOpen(true)
+            }}
+            className="gap-2"
+          >
             <Plus className="h-4 w-4" />
             Add work item
           </Button>
         )}
       </div>
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-        Demo data only. This prototype does not connect to subsidiary systems or authorize production
-        work. Guemoni transaction data must remain in the approved UBA platform.
-      </div>
+      {!operationsLive && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+          Demo data only. This prototype does not connect to subsidiary systems or authorize production
+          work. Guemoni transaction data must remain in the approved UBA platform.
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Operating subsidiaries" value={entities.length} icon={Building2} />
@@ -199,7 +236,7 @@ export const GroupOperationsPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900">Subsidiary portfolio</h3>
             <p className="text-xs text-slate-500">
-              Select a company to filter its demo work queue.
+              Select a company to filter its work queue.
             </p>
           </div>
           <Button
@@ -219,7 +256,7 @@ export const GroupOperationsPage: React.FC = () => {
               selected={selectedEntityId === entity.id}
               itemCount={visibleWork.filter((item) => {
                 if (item.entityId === entity.id) return true
-                const itemEntity = GROUP_ENTITIES.find((candidate) => candidate.id === item.entityId)
+                const itemEntity = groupEntities.find((candidate) => candidate.id === item.entityId)
                 return itemEntity?.parentId === entity.id
               }).length}
               onClick={() =>
@@ -235,7 +272,9 @@ export const GroupOperationsPage: React.FC = () => {
           <div>
             <CardTitle>Operational work queue</CardTitle>
             <p className="mt-1 text-xs text-slate-500">
-              Synthetic examples based on each company’s publicly described work.
+              {operationsLive
+                ? 'Operational work items across the group portfolio.'
+                : 'Synthetic examples based on each company’s publicly described work.'}
             </p>
           </div>
           <input
@@ -252,7 +291,7 @@ export const GroupOperationsPage: React.FC = () => {
           ) : (
             <div className="divide-y divide-slate-100">
               {visibleWork.map((item) => {
-                const entity = GROUP_ENTITIES.find((candidate) => candidate.id === item.entityId)
+                const entity = groupEntities.find((candidate) => candidate.id === item.entityId)
                 return (
                   <div
                     key={item.id}
@@ -262,9 +301,17 @@ export const GroupOperationsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-slate-900">{item.title}</span>
                         <Badge variant={statusVariants[item.status]}>{statusLabels[item.status]}</Badge>
+                        {item.priority && item.priority !== 'medium' && (
+                          <Badge variant="outline" className="text-[9px] uppercase">
+                            {item.priority}
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-1 text-xs font-semibold text-slate-600">
                         {entity?.name} · {item.workstream}
+                        {item.assignee_name || item.owner_name
+                          ? ` · ${item.assignee_name || item.owner_name}`
+                          : ''}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">{item.summary}</p>
                     </div>
@@ -310,7 +357,7 @@ export const GroupOperationsPage: React.FC = () => {
           <p>
             Operating units (not separate subsidiaries):{' '}
             {operatingUnits.map((unit, index) => {
-              const parent = GROUP_ENTITIES.find((entity) => entity.id === unit.parentId)
+              const parent = groupEntities.find((entity) => entity.id === unit.parentId)
               const status = unit.status === 'in_development' ? 'in development' : 'status to verify'
               return (
                 <React.Fragment key={unit.id}>
@@ -328,8 +375,12 @@ export const GroupOperationsPage: React.FC = () => {
       <Dialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Add demo work item"
-        description="Creates a local-only example; it will reset when this page reloads."
+        title={operationsLive ? 'Add work item' : 'Add demo work item'}
+        description={
+          operationsLive
+            ? 'Creates a work item for the selected entity.'
+            : 'Creates a local-only example; it will reset when this page reloads.'
+        }
       >
         <form onSubmit={createWorkItem} className="space-y-4">
           <FormField label="Company or operating unit">
