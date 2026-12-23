@@ -15,6 +15,8 @@ export interface RecruitmentOpening {
   status: 'open' | 'paused'
 }
 
+export type LiveRecruitmentOpening = Omit<RecruitmentOpening, 'companyName'>
+
 export interface InterviewEvaluation {
   scheduledAt: string
   interviewer: string

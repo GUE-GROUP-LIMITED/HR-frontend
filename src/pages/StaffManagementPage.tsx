@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import axios from 'axios'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   UserPlus,
@@ -16,40 +17,210 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
 import { Dialog } from '@/components/ui/dialog'
-import { User } from '@/types'
+import { User, UserRole } from '@/types'
 import {
   CreateStaffPayload,
+  OrganizationDirectory,
+  StaffContactDetails,
   StaffTerminationDecision,
   StaffTransferPayload,
   UpdateStaffPayload,
 } from '@/types/api'
 import { GROUP_DEPARTMENTS, GROUP_ENTITIES, WORKBOOK_STAFF_DIRECTORY } from '@/services/operationsData'
-import { canManageStaffMember, canViewStaffMember, hasPermission, hasScopedPermission } from '@/lib/access'
+import {
+  ASSIGNABLE_SCOPED_ROLES,
+  canAssignScopedRole,
+  canManageStaffMember,
+  canViewStaffMember,
+  hasPermission,
+  hasScopedPermission,
+} from '@/lib/access'
 import { useAuth } from '@/contexts/AuthContext'
 import { StaffTerminationRequest } from '@/types/operations'
 
-type StaffAction = 'edit' | 'transfer' | 'promote' | 'terminate'
+type StaffAction = 'edit' | 'role' | 'transfer' | 'promote' | 'terminate'
+type BackendRole = 'staff' | 'hr' | 'super_admin'
 
-const STAFF_DEPARTMENTS = Array.from(new Set([
+function isBackendRole(role: string): role is BackendRole {
+  return role === 'staff' || role === 'hr' || role === 'super_admin'
+}
+
+const DEPARTMENT_CANDIDATES = Array.from(new Set([
   ...GROUP_DEPARTMENTS,
+  'Human Resources',
   ...WORKBOOK_STAFF_DIRECTORY.map((staff) => staff.department).filter(
     (department): department is string => Boolean(department)
   ),
 ])).sort()
 
+const normalizeAssignmentLabel = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase()
+
+const NON_DEPARTMENT_ALIASES = [
+  'Head Office',
+  'Guemoni',
+  'Training Center',
+  'Training Centre',
+  'Skills Training Center',
+  'Skills Training Centre',
+  'West Africa',
+  'West Africa/Training Center',
+  'West Africa/Training Centre',
+]
+
+const CONTACT_FIELDS: { key: keyof StaffContactDetails; label: string }[] = [
+  { key: 'personal_email', label: 'Personal email' },
+  { key: 'response_email', label: 'Form account email' },
+  { key: 'contact_phone', label: 'Form phone' },
+  { key: 'address', label: 'Address' },
+  { key: 'next_of_kin_name', label: 'Next of kin' },
+  { key: 'next_of_kin_address', label: 'Next of kin address' },
+  { key: 'next_of_kin_phone', label: 'Next of kin phone' },
+  { key: 'qualification', label: 'Qualification' },
+  { key: 'employment_status', label: 'Employment status' },
+  { key: 'nature_of_employment', label: 'Nature of employment' },
+]
+
+const DepartmentField: React.FC<{
+  value: string
+  onChange: (value: string) => void
+  departments: string[]
+}> = ({ value, onChange, departments }) => {
+  const [custom, setCustom] = useState(false)
+  const legacy = value && !departments.includes(value)
+  return <div>
+    <label className="block text-xs font-semibold text-slate-700">
+      Department
+      <select value={custom ? '__custom__' : value} onChange={(event) => {
+        const isCustom = event.target.value === '__custom__'
+        setCustom(isCustom)
+        onChange(isCustom ? '' : event.target.value)
+      }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+        <option value="">Not specified</option>
+        {legacy && !custom && <option value={value}>Current: {value}</option>}
+        {departments.map((item) => <option key={item} value={item}>{item}</option>)}
+        <option value="__custom__">Other department...</option>
+      </select>
+    </label>
+    {custom && <label className="mt-2 block text-xs font-semibold text-slate-700">
+      Custom department
+      <Input value={value} maxLength={120} onChange={(event) => onChange(event.target.value)} />
+    </label>}
+  </div>
+}
+
+function staffErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const message: unknown = error.response?.data?.error?.message
+    const fields: unknown = error.response?.data?.error?.fields
+    if (typeof message === 'string') {
+      if (fields && typeof fields === 'object') {
+        const details = Object.entries(fields).filter((entry): entry is [string, string] =>
+          typeof entry[1] === 'string'
+        ).map(([field, detail]) => `${field}: ${detail}`)
+        if (details.length) return `${message}: ${details.join('; ')}`
+      }
+      return message
+    }
+  }
+  return error instanceof Error ? error.message : fallback
+}
+
+const StaffAssignmentFields: React.FC<{
+  value: UpdateStaffPayload
+  onChange: (value: UpdateStaffPayload) => void
+  showAssignment: boolean
+  organization?: OrganizationDirectory
+  organizationError: boolean
+}> = ({ value, onChange, showAssignment, organization, organizationError }) => {
+  const company = organization?.companies.find((item) =>
+    item.id === value.company_id || item.name.trim().toLowerCase() === value.company_id?.trim().toLowerCase()
+  )
+  const companies = organization?.companies.filter((item) => item.is_active) ?? []
+  const groupedCompanies = company && companies.some((item) => item.id === company.id)
+    ? [company, ...companies.filter((item) => item.id !== company.id)]
+    : companies
+  const units = organization?.units.filter((item) => item.is_active) ?? []
+  const locations = organization?.locations.filter((item) => item.is_active) ?? []
+  const legacyCompany = value.company_id && !companies.some((item) => item.id === value.company_id)
+  const legacyUnit = value.unit_id && !units.some((item) => item.id === value.unit_id)
+  const legacyLocation = value.work_location && !locations.some((item) => item.name === value.work_location)
+  return (
+  <div className="grid gap-3 sm:grid-cols-2">
+    {showAssignment && (
+      <>
+        <label className="text-xs font-semibold text-slate-700">
+          Company / subsidiary
+          <select value={value.company_id || ''} disabled={!organization} onChange={(event) =>
+            onChange({ ...value, company_id: event.target.value, unit_id: '' })
+          } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+            <option value="">Not specified</option>
+            {legacyCompany && <option value={value.company_id}>Current: {value.company_id}</option>}
+            {companies.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Unit
+          <select value={value.unit_id || ''} disabled={!organization} onChange={(event) =>
+            onChange({ ...value, company_id: units.find((item) => item.id === event.target.value)?.company_id || company?.id || value.company_id, unit_id: event.target.value })
+          } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+            <option value="">Not specified</option>
+            {legacyUnit && <option value={value.unit_id}>Current: {value.unit_id}</option>}
+            {groupedCompanies.map((item) => {
+              const companyUnits = units.filter((unit) => unit.company_id === item.id)
+              return companyUnits.length > 0 && <optgroup key={item.id} label={item.id === company?.id ? `${item.name} (selected company)` : item.name}>
+                {companyUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+              </optgroup>
+            })}
+          </select>
+        </label>
+        {organizationError && <p role="alert" className="text-xs text-red-700 sm:col-span-2">
+          Unable to load companies, units and work locations. Existing assignments will be retained.
+        </p>}
+        <label className="text-xs font-semibold text-slate-700">
+          Work location
+          <select value={value.work_location || ''} disabled={!organization} onChange={(event) =>
+            onChange({ ...value, work_location: event.target.value })
+          } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+            <option value="">Not specified</option>
+            {legacyLocation && <option value={value.work_location}>Current: {value.work_location}</option>}
+            {locations.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
+          </select>
+        </label>
+      </>
+    )}
+    <label className="text-xs font-semibold text-slate-700">
+      Date of birth
+      <Input type="date" value={value.date_of_birth || ''} onChange={(event) => onChange({ ...value, date_of_birth: event.target.value })} />
+    </label>
+    <label className="text-xs font-semibold text-slate-700">
+      Hire date
+      <Input type="date" value={value.hire_date || ''} onChange={(event) => onChange({ ...value, hire_date: event.target.value })} />
+    </label>
+  </div>
+  )
+}
+
 export const StaffManagementPage: React.FC = () => {
   const { currentUser, isBackendMode } = useAuth()
   const canManageStaff = hasPermission(currentUser, 'manage_staff')
+  const canManageLocations = currentUser.role === 'hr' || currentUser.role === 'super_admin'
   const canViewMonitoring = hasPermission(currentUser, 'view_monitoring')
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false)
+  const [locationName, setLocationName] = useState('')
+  const [detailStaffId, setDetailStaffId] = useState<string | null>(null)
+  const [contactEdit, setContactEdit] = useState<StaffContactDetails | null>(null)
   const [staffAction, setStaffAction] = useState<{ staff: User; action: StaffAction } | null>(null)
   const [actionNotice, setActionNotice] = useState('')
   const [actionError, setActionError] = useState('')
   const [editValues, setEditValues] = useState<UpdateStaffPayload>({})
+  const [selectedAccessRole, setSelectedAccessRole] = useState<BackendRole>('staff')
+  const [additionalDuties, setAdditionalDuties] = useState('')
   const [transferValues, setTransferValues] = useState({
+    company_id: '',
     unit_id: '',
     work_location: '',
     department: '',
@@ -68,23 +239,62 @@ export const StaffManagementPage: React.FC = () => {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
-  const [department, setDepartment] = useState('Talent Acquisition')
+  const [department, setDepartment] = useState('')
   const [jobTitle, setJobTitle] = useState('')
+  const [newDetails, setNewDetails] = useState<UpdateStaffPayload>({})
+  const [newDuties, setNewDuties] = useState('')
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
+  const [categoriesChanged, setCategoriesChanged] = useState(false)
 
-  const { data: staffList, isLoading } = useQuery({
-    queryKey: ['staff', { search, departmentFilter }],
+  const { data: staffList, isLoading, error: staffError } = useQuery({
+    queryKey: ['staff', { search, departmentFilter, userId: currentUser.id, role: currentUser.role }],
     queryFn: () =>
       api.staff.list({
         q: search,
         department: departmentFilter === 'all' ? undefined : departmentFilter,
+        include_admins: isBackendMode && currentUser.role === 'super_admin' ? true : undefined,
+        all_pages: isBackendMode ? true : undefined,
       }),
   })
 
-  const { data: categories } = useQuery({
+  const { data: categories, error: categoriesError } = useQuery({
     queryKey: ['categories'],
     queryFn: () => api.categories.list(),
   })
+  const { data: organization, error: organizationError } = useQuery({
+    queryKey: ['organization', currentUser.id],
+    queryFn: () => api.organization.list(),
+    enabled: canManageStaff,
+  })
+  const { data: departmentStaff, error: departmentStaffError } = useQuery({
+    queryKey: ['staff-departments', currentUser.id, currentUser.role],
+    queryFn: () => api.staff.list({
+      all_pages: true,
+      include_admins: currentUser.role === 'super_admin' ? true : undefined,
+    }),
+    enabled: isBackendMode && canManageStaff,
+  })
+  const createLocationMutation = useMutation({
+    mutationFn: (name: string) => api.organization.createLocation(name),
+    onSuccess: (location) => {
+      queryClient.setQueryData<OrganizationDirectory>(['organization', currentUser.id], (previous) =>
+        previous ? { ...previous, locations: [...previous.locations.filter((item) => item.id !== location.id), location].sort((a, b) => a.name.localeCompare(b.name)) } : previous
+      )
+      queryClient.invalidateQueries({ queryKey: ['organization', currentUser.id] })
+      setLocationName('')
+    },
+  })
+  const nonDepartmentLabels = new Set([
+    ...NON_DEPARTMENT_ALIASES,
+    ...GROUP_ENTITIES.flatMap((entity) => [entity.name, ...(entity.locations ?? [])]),
+    ...(organization?.companies.map((company) => company.name) ?? []),
+    ...(organization?.units.map((unit) => unit.name) ?? []),
+    ...(organization?.locations.map((location) => location.name) ?? []),
+  ].map(normalizeAssignmentLabel))
+  const staffDepartments = Array.from(new Set([
+    ...DEPARTMENT_CANDIDATES,
+    ...(departmentStaff ?? []).map((staff) => staff.department).filter((value): value is string => Boolean(value?.trim())),
+  ])).filter((name) => !nonDepartmentLabels.has(normalizeAssignmentLabel(name))).sort()
 
   const { data: monitoringStaff } = useQuery({
     queryKey: ['monitoring', 'staff'],
@@ -95,11 +305,13 @@ export const StaffManagementPage: React.FC = () => {
   const { data: terminationRequests } = useQuery({
     queryKey: ['staff-termination-requests', currentUser.id],
     queryFn: () => api.staff.listTerminationRequests(currentUser),
-    enabled: hasPermission(currentUser, 'view_staff'),
+    enabled: isBackendMode
+      ? currentUser.role === 'hr' || currentUser.role === 'super_admin'
+      : true,
   })
 
   const searchText = search.trim().toLowerCase()
-  const workbookStaffList = isBackendMode ? [] : WORKBOOK_STAFF_DIRECTORY.filter((staff) => {
+  const directoryStaff = (staffList ?? []).filter((staff) => {
     if (!canViewStaffMember(currentUser, staff)) return false
     const matchesDepartment =
       departmentFilter === 'all' || staff.department === departmentFilter
@@ -110,14 +322,20 @@ export const StaffManagementPage: React.FC = () => {
 
     return matchesDepartment && matchesSearch
   })
-  const directoryStaff = [...new Map(
-    [
-      ...workbookStaffList,
-      ...(staffList ?? []).filter((staff) => canViewStaffMember(currentUser, staff)),
-    ].map((staff) => [staff.id, staff])
-  ).values()]
-  const canManageAnyVisibleStaff = directoryStaff.some((staff) =>
+  const detailStaff = directoryStaff.find((staff) => staff.id === detailStaffId)
+  const { data: contactDetails, error: contactDetailsError, isLoading: contactDetailsLoading } = useQuery({
+    queryKey: ['staff-contact-details', currentUser.id, detailStaff?.id],
+    queryFn: () => api.staff.getContactDetails(detailStaff!.id),
+    enabled: isBackendMode && Boolean(detailStaff),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const canEditDirectoryStaff = (staff: User) =>
+    (!isBackendMode || staff.role === 'staff' || (isBackendRole(staff.role) && currentUser.role === 'super_admin')) &&
     canManageStaffMember(currentUser, staff)
+  const canManageAnyVisibleStaff = directoryStaff.some((staff) =>
+    canEditDirectoryStaff(staff)
   )
 
   // Create staff mutation
@@ -129,13 +347,21 @@ export const StaffManagementPage: React.FC = () => {
       setName('')
       setEmail('')
       setPhone('')
+      setDepartment('')
       setSelectedCategories([])
       setJobTitle('')
+      setNewDetails({})
+      setNewDuties('')
+      setActionNotice(isBackendMode
+        ? 'Staff account created. The password-setup invitation is queued for delivery.'
+        : 'Staff account created.')
     },
   })
 
   const refreshStaff = () => {
     queryClient.invalidateQueries({ queryKey: ['staff'] })
+    queryClient.invalidateQueries({ queryKey: ['staff-departments'] })
+    queryClient.invalidateQueries({ queryKey: ['monitoring'] })
     queryClient.invalidateQueries({ queryKey: ['staff-termination-requests'] })
   }
 
@@ -148,7 +374,41 @@ export const StaffManagementPage: React.FC = () => {
       setActionNotice('Staff profile updated.')
       setActionError('')
     },
-    onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to update staff profile.'),
+    onError: (error) => setActionError(staffErrorMessage(error, 'Unable to update staff profile.')),
+  })
+  const updateContactMutation = useMutation({
+    mutationFn: ({ id, details }: { id: string; details: StaffContactDetails }) => api.staff.updateContactDetails(id, details),
+    onSuccess: (_result, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-contact-details', currentUser.id, id] })
+      setContactEdit(null)
+    },
+  })
+  const changeRoleMutation = useMutation({
+    mutationFn: ({ id, role, expectedRole }: { id: string; role: BackendRole; expectedRole: BackendRole }) =>
+      api.users.changeRole(id, role, expectedRole),
+    onSuccess: () => {
+      refreshStaff()
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      setStaffAction(null)
+      setActionError('')
+      setActionNotice('Access role updated.')
+    },
+    onError: (error) => setActionError(staffErrorMessage(error, 'Unable to change access role.')),
+  })
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      api.staff.update(id, { is_active: isActive }, currentUser),
+    onSuccess: (_staff, { isActive }) => {
+      refreshStaff()
+      setDetailStaffId(null)
+      setActionError('')
+      setActionNotice(isActive ? 'Staff access activated.' : 'Staff access deactivated.')
+    },
+    onError: (error) => {
+      setDetailStaffId(null)
+      setActionError(staffErrorMessage(error, 'Unable to change staff status.'))
+    },
   })
 
   const setStaffStatusMutation = useMutation({
@@ -168,13 +428,9 @@ export const StaffManagementPage: React.FC = () => {
     onSuccess: ({ staff, email_status }) => {
       refreshStaff()
       setStaffAction(null)
-      setActionNotice(
-        `${staff.name} transferred. ${
-          email_status === 'queued'
-            ? 'The transfer letter email is queued.'
-            : 'The transfer letter email is simulated in this demo.'
-        }`
-      )
+      setActionNotice(email_status === 'queued'
+        ? `${staff.name} transferred. The transfer notice is queued for email delivery.`
+        : `${staff.name} transferred. The transfer letter email is simulated in this demo.`)
       setActionError('')
     },
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to transfer staff.'),
@@ -188,7 +444,9 @@ export const StaffManagementPage: React.FC = () => {
     onSuccess: (staff) => {
       refreshStaff()
       setStaffAction(null)
-      setActionNotice(`${staff.name}'s promotion was recorded.`)
+      setActionNotice(isBackendMode
+        ? `${staff.name}'s promotion was recorded. The notice is queued for email delivery.`
+        : `${staff.name}'s promotion was recorded.`)
       setActionError('')
     },
     onError: (error) => setActionError(error instanceof Error ? error.message : 'Unable to record promotion.'),
@@ -213,9 +471,9 @@ export const StaffManagementPage: React.FC = () => {
       refreshStaff()
       setActionNotice(
         request.status === 'approved'
-          ? isBackendMode
+          ? (isBackendMode
             ? 'Termination approved. Staff access has been deactivated.'
-            : 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.'
+            : 'Termination approved. Staff access has been deactivated; letter email is simulated in this demo.')
           : request.status === 'pending_executive'
             ? 'HR review completed. Executive approval is now required.'
             : 'Termination request was declined.'
@@ -230,27 +488,33 @@ export const StaffManagementPage: React.FC = () => {
     setActionNotice('')
     setActionError('')
     setStaffAction({ action, staff })
-    const detail = await api.staff.get(staff.id).catch(() => staff)
+    if (isBackendRole(staff.role)) setSelectedAccessRole(staff.role)
+    setDetailStaffId(null)
     setEditValues({
-      name: detail.name,
-      email: detail.email,
-      phone: detail.phone,
-      department: detail.department,
-      job_title: detail.job_title,
-      company_id: detail.company_id,
-      unit_id: detail.unit_id,
-      work_location: detail.work_location,
-      employment_type: detail.employment_type,
-      manager_id: detail.manager_id,
+      name: staff.name,
+      email: staff.email,
+      phone: staff.phone,
+      department: staff.department,
+      job_title: staff.job_title,
+      ...(isBackendMode ? {
+        company_id: staff.company_id || '',
+        unit_id: staff.unit_id || '',
+        work_location: staff.work_location || '',
+      } : {}),
+      role: staff.role,
+      category_ids: staff.categories ?? [],
       ...(currentUser.role === 'hr' || currentUser.role === 'super_admin'
         ? { date_of_birth: detail.date_of_birth, hire_date: detail.hire_date }
         : {}),
     })
+    setAdditionalDuties((staff.additional_roles ?? []).join('\n'))
+    setCategoriesChanged(false)
     setTransferValues({
-      unit_id: detail.unit_id || detail.company_id || '',
-      work_location: detail.work_location || '',
-      department: detail.department || '',
-      job_title: detail.job_title || '',
+      company_id: staff.company_id || '',
+      unit_id: staff.unit_id || staff.company_id || '',
+      work_location: staff.work_location || '',
+      department: staff.department || '',
+      job_title: staff.job_title || '',
       effective_date: today,
       reason: '',
     })
@@ -291,8 +555,44 @@ export const StaffManagementPage: React.FC = () => {
     const { staff, action } = staffAction
 
     if (action === 'edit') {
-      updateStaffMutation.mutate({ id: staff.id, payload: editValues })
+      const { role, ...profile } = editValues
+      if (isBackendMode && !categoriesChanged) delete profile.category_ids
+      updateStaffMutation.mutate({
+        id: staff.id,
+        payload: {
+          ...profile,
+          additional_roles: additionalDuties.split('\n').map((item) => item.trim()).filter(Boolean),
+          ...(role !== staff.role ? { role } : {}),
+        },
+      })
+    } else if (action === 'role') {
+      if (!isBackendRole(staff.role) || selectedAccessRole === staff.role) return
+      if (window.confirm(`Change ${staff.name}'s access role from ${staff.role.replaceAll('_', ' ')} to ${selectedAccessRole.replaceAll('_', ' ')}?`)) {
+        changeRoleMutation.mutate({ id: staff.id, role: selectedAccessRole, expectedRole: staff.role })
+      }
     } else if (action === 'transfer') {
+      if (isBackendMode) {
+        const company = organization?.companies.find((item) => item.id === transferValues.company_id && item.is_active)
+        const unit = organization?.units.find((item) => item.id === transferValues.unit_id
+          && item.is_active && item.company_id === company?.id)
+        const location = organization?.locations.find((item) => item.name === transferValues.work_location && item.is_active)
+        if (!company || !unit || !location) {
+          setActionError('Choose an active company, its unit, and a work location.')
+          return
+        }
+        transferStaffMutation.mutate({
+          id: staff.id,
+          payload: {
+            ...transferValues,
+            expected_assignment: {
+              company_id: staff.company_id ?? null,
+              unit_id: staff.unit_id ?? null,
+              work_location: staff.work_location ?? null,
+            },
+          },
+        })
+        return
+      }
       const destination = GROUP_ENTITIES.find((entity) =>
         entity.id === transferValues.unit_id &&
         entity.status === 'active' &&
@@ -330,6 +630,12 @@ export const StaffManagementPage: React.FC = () => {
       department,
       category_ids: selectedCategories,
       job_title: jobTitle,
+      company_id: newDetails.company_id,
+      unit_id: newDetails.unit_id,
+      work_location: newDetails.work_location,
+      date_of_birth: newDetails.date_of_birth,
+      hire_date: newDetails.hire_date,
+      additional_roles: newDuties.split('\n').map((item) => item.trim()).filter(Boolean),
     })
   }
 
@@ -374,21 +680,15 @@ export const StaffManagementPage: React.FC = () => {
           </div>
         )}
 
-        {canManageStaff && (
-          <Button
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 rounded-xl text-xs font-bold"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>Register New Staff</span>
+        {canManageStaff && <div className="flex flex-wrap gap-2">
+          {canManageLocations && <Button variant="outline" onClick={() => {
+            createLocationMutation.reset()
+            setIsLocationModalOpen(true)
+          }}>Manage work locations</Button>}
+          <Button onClick={() => setIsAddModalOpen(true)} className="flex items-center gap-2 rounded-xl text-xs font-bold">
+            <UserPlus className="h-4 w-4" /><span>Register New Staff</span>
           </Button>
-        )}
-      </div>
-
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-        Workbook-backed employee names and job descriptions are included for development. Payroll
-        account numbers and signature fields use dummy placeholders; this frontend is not a secure
-        production directory.
+        </div>}
       </div>
 
       {/* Filter and Search Bar */}
@@ -410,7 +710,7 @@ export const StaffManagementPage: React.FC = () => {
             className="w-full h-10 rounded-2xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 focus:outline-none focus:border-emerald-500"
           >
             <option value="all">All Departments</option>
-            {STAFF_DEPARTMENTS.map((name) => (
+            {staffDepartments.map((name) => (
               <option key={name} value={name}>{name}</option>
             ))}
           </select>
@@ -474,6 +774,8 @@ export const StaffManagementPage: React.FC = () => {
           <div className="py-16 flex items-center justify-center">
             <RefreshCw className="h-6 w-6 text-emerald-600 animate-spin" />
           </div>
+        ) : staffError ? (
+          <p role="alert" className="p-6 text-sm text-red-700">Unable to load staff records.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -492,7 +794,7 @@ export const StaffManagementPage: React.FC = () => {
                 {directoryStaff.map((staff) => {
                   const perf = monitoringStaff?.find((p) => p.staff_id === staff.id)
                   const openCount = perf?.open_count || 0
-                  const canManageThisStaff = canManageStaffMember(currentUser, staff)
+                  const canManageThisStaff = canEditDirectoryStaff(staff)
 
                   return (
                     <tr key={staff.id} className="hover:bg-slate-50/60 transition-colors">
@@ -501,7 +803,10 @@ export const StaffManagementPage: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <Avatar src={staff.avatar} fallback={staff.name} size="md" />
                           <div>
-                            <span className="font-bold text-slate-900 block">{staff.name}</span>
+                            <button type="button" onClick={() => setDetailStaffId(staff.id)}
+                              className="block text-left font-bold text-emerald-700 hover:underline">
+                              {staff.name}
+                            </button>
                             <span className="text-[11px] text-slate-400 block">{staff.email}</span>
                             {staff.phone && (
                               <span className="text-[10px] text-slate-400 block">{staff.phone}</span>
@@ -517,7 +822,7 @@ export const StaffManagementPage: React.FC = () => {
                         </span>
                         {staff.additional_roles?.map((additionalRole) => (
                           <span key={additionalRole} className="block text-[10px] font-medium text-emerald-700">
-                            Additional demo role: {additionalRole}
+                            Additional duty: {additionalRole}
                           </span>
                         ))}
                         <span className="text-[10px] text-slate-500 block">
@@ -586,25 +891,27 @@ export const StaffManagementPage: React.FC = () => {
                           <Button variant="outline" size="sm" onClick={() => openStaffAction('edit', staff)} className="h-8 gap-1 text-[10px]">
                             <Pencil className="h-3 w-3" /> Edit
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={setStaffStatusMutation.isPending}
-                            onClick={() => {
-                              const next = !staff.is_active
-                              if (confirm(`${next ? 'Activate' : 'Deactivate'} ${staff.name}?`)) {
-                                setStaffStatusMutation.mutate({ id: staff.id, isActive: next })
-                              }
-                            }}
-                            className="h-8 gap-1 text-[10px]"
-                          >
-                            <UserRoundX className="h-3 w-3" /> {staff.is_active ? 'Deactivate' : 'Activate'}
-                          </Button>
-                          {staff.is_active && (
+                          {staff.is_active && (!isBackendMode || staff.role === 'staff' || currentUser.role === 'super_admin') && (
                             <>
                               <Button variant="outline" size="sm" onClick={() => openStaffAction('transfer', staff)} className="h-8 gap-1 text-[10px]">
                                 <ArrowRightLeft className="h-3 w-3" /> Transfer
                               </Button>
+                              {isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                                <>
+                                  <Button variant="outline" size="sm" onClick={() => openStaffAction('promote', staff)} className="h-8 gap-1 text-[10px]">
+                                    <Award className="h-3 w-3" /> Promote
+                                  </Button>
+                                  {staff.role !== 'super_admin' && (
+                                    <Button variant="outline" size="sm" onClick={() => openStaffAction('terminate', staff)} className="h-8 gap-1 text-[10px]">
+                                      <UserRoundX className="h-3 w-3" /> Terminate
+                                    </Button>
+                                  )}
+                                </>
+                              )}
+                            </>
+                          )}
+                          {staff.is_active && !isBackendMode && (
+                            <>
                               <Button variant="outline" size="sm" onClick={() => openStaffAction('promote', staff)} className="h-8 gap-1 text-[10px]">
                                 <Award className="h-3 w-3" /> Promote
                               </Button>
@@ -626,6 +933,160 @@ export const StaffManagementPage: React.FC = () => {
         )}
       </div>
 
+      <Dialog open={isLocationModalOpen} onClose={() => setIsLocationModalOpen(false)} title="Manage work locations">
+        <form className="space-y-4" onSubmit={(event) => {
+          event.preventDefault()
+          createLocationMutation.mutate(locationName)
+        }}>
+          <label className="block text-xs font-semibold text-slate-700">
+            New work location
+            <Input value={locationName} onChange={(event) => setLocationName(event.target.value)} maxLength={200} required />
+          </label>
+          {createLocationMutation.error && <p role="alert" className="text-xs text-red-700">
+            {staffErrorMessage(createLocationMutation.error, 'Unable to create the work location.')}
+          </p>}
+          {organizationError && <p role="alert" className="text-xs text-red-700">Unable to load work locations.</p>}
+          <Button type="submit" disabled={createLocationMutation.isPending || !locationName.trim()}>
+            {createLocationMutation.isPending ? 'Adding...' : 'Add work location'}
+          </Button>
+          {organization && <ul className="space-y-1 text-sm text-slate-700">
+            {organization.locations.filter((location) => location.is_active).map((location) =>
+              <li key={location.id}>{location.name}</li>
+            )}
+          </ul>}
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(detailStaff)}
+        onClose={() => { setDetailStaffId(null); setContactEdit(null) }}
+        title="Staff details"
+        description={detailStaff?.name}
+        maxWidth="lg"
+      >
+        {detailStaff && (
+          <div className="space-y-4 text-sm">
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {[
+                ['Email', detailStaff.email],
+                ['Phone', detailStaff.phone || 'Not provided'],
+                ['Job title', detailStaff.job_title || 'Not provided'],
+                ['Department', detailStaff.department || 'Not provided'],
+                ['Company', organization?.companies.find((entity) => entity.id === detailStaff.company_id)?.name || GROUP_ENTITIES.find((entity) => entity.id === detailStaff.company_id)?.name || detailStaff.company_id || 'Not provided'],
+                ['Unit', organization?.units.find((entity) => entity.id === detailStaff.unit_id)?.name || GROUP_ENTITIES.find((entity) => entity.id === detailStaff.unit_id)?.name || detailStaff.unit_id || 'Not provided'],
+                ['Location', detailStaff.work_location || 'Not provided'],
+                ['Access role', detailStaff.role.replaceAll('_', ' ')],
+                ['Status', detailStaff.is_active ? 'Active' : 'Deactivated'],
+                ['Additional duties', detailStaff.additional_roles?.join(', ') || 'None'],
+                ['Topics handled', detailStaff.categories?.map((id) => categories?.find((category) => category.id === id)?.name || id).join(', ') || 'None'],
+                ...((currentUser.role === 'hr' || currentUser.role === 'super_admin') ? [
+                  ['Date of birth', detailStaff.date_of_birth || 'Not provided'],
+                  ['Hire date', detailStaff.hire_date || 'Not provided'],
+                ] : []),
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs font-semibold text-slate-500">{label}</dt>
+                  <dd className="mt-1 text-slate-900">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {isBackendMode && (
+              <div className="border-t border-slate-100 pt-4">
+                <h3 className="mb-3 text-xs font-bold text-slate-700">Contact and employment details</h3>
+                {contactDetailsLoading && <p className="text-xs text-slate-500">Loading contact details...</p>}
+                {contactDetailsError && <p role="alert" className="text-xs text-red-700">Unable to load contact details.</p>}
+                {!contactDetailsLoading && !contactDetailsError && !contactDetails && (
+                  <p className="text-xs text-slate-500">No contact details provided.</p>
+                )}
+                {contactEdit ? (
+                  <form className="space-y-3" onSubmit={(event) => {
+                    event.preventDefault()
+                    const changes: StaffContactDetails = {}
+                    for (const { key } of CONTACT_FIELDS) {
+                      if ((contactEdit[key] ?? '') !== (contactDetails?.[key] ?? '')) changes[key] = contactEdit[key] ?? null
+                    }
+                    if (Object.keys(changes).length) updateContactMutation.mutate({ id: detailStaff.id, details: changes })
+                    else setContactEdit(null)
+                  }}>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {CONTACT_FIELDS.map(({ key, label }) => <label key={key} className="text-xs font-semibold text-slate-700">
+                        {label}
+                        <Input value={contactEdit[key] ?? ''} onChange={(event) => setContactEdit((previous) =>
+                          previous ? { ...previous, [key]: event.target.value } : previous
+                        )} />
+                      </label>)}
+                    </div>
+                    {updateContactMutation.error && <p role="alert" className="text-xs text-red-700">
+                      {staffErrorMessage(updateContactMutation.error, 'Unable to update contact details.')}
+                    </p>}
+                    <div className="flex gap-2">
+                      <Button type="submit" disabled={updateContactMutation.isPending}>Save contact details</Button>
+                      <Button type="button" variant="outline" onClick={() => setContactEdit(null)}>Cancel</Button>
+                    </div>
+                  </form>
+                ) : contactDetails && (
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    {CONTACT_FIELDS.map(({ key, label }) => (
+                      <div key={key}>
+                        <dt className="text-xs font-semibold text-slate-500">{label}</dt>
+                        <dd className="mt-1 whitespace-pre-wrap break-words text-slate-900">{contactDetails[key] || 'Not provided'}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {!contactEdit && !contactDetailsLoading && !contactDetailsError && canEditDirectoryStaff(detailStaff) &&
+                  <Button type="button" variant="outline" className="mt-3" onClick={() => {
+                    updateContactMutation.reset()
+                    setContactEdit({ ...(contactDetails ?? {}) })
+                  }}>Edit contact details</Button>}
+              </div>
+            )}
+            {canEditDirectoryStaff(detailStaff) ? (
+              <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                <Button type="button" onClick={() => openStaffAction('edit', detailStaff)}>Update information</Button>
+                {isBackendMode && currentUser.role === 'super_admin' && isBackendRole(detailStaff.role) &&
+                  <Button type="button" variant="outline" onClick={() => openStaffAction('role', detailStaff)}>Change access role</Button>}
+                {isBackendMode && detailStaff.role === 'staff' && (
+                  <Button type="button" variant="outline" disabled={statusMutation.isPending} onClick={() => {
+                    const isActive = !detailStaff.is_active
+                    if (window.confirm(`${isActive ? 'Activate' : 'Deactivate'} this staff account?`)) {
+                      statusMutation.mutate({ id: detailStaff.id, isActive })
+                    }
+                  }}>{detailStaff.is_active ? 'Deactivate access' : 'Activate access'}</Button>
+                )}
+                {detailStaff.is_active && (!isBackendMode || detailStaff.role === 'staff' || currentUser.role === 'super_admin') && (
+                  <>
+                    <Button type="button" variant="outline" onClick={() => openStaffAction('transfer', detailStaff)}>Transfer</Button>
+                    {isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                      <>
+                        <Button type="button" variant="outline" onClick={() => openStaffAction('promote', detailStaff)}>Promote</Button>
+                        {detailStaff.role !== 'super_admin' && (
+                          <Button type="button" variant="outline" onClick={() => openStaffAction('terminate', detailStaff)}>Terminate</Button>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+                {detailStaff.is_active && !isBackendMode && (
+                  <>
+                    <Button type="button" variant="outline" onClick={() => openStaffAction('promote', detailStaff)}>Promote</Button>
+                    {detailStaff.role !== 'super_admin' && (
+                      <Button type="button" variant="outline" onClick={() => openStaffAction('terminate', detailStaff)}>Request termination</Button>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                {isBackendMode && detailStaff.role === 'hr'
+                  ? 'Admin accounts are read-only in the staff directory.'
+                  : 'You can view this profile but cannot update it.'}
+              </p>
+            )}
+          </div>
+        )}
+      </Dialog>
+
       {/* Add Staff Modal Dialog */}
       <Dialog
         open={isAddModalOpen}
@@ -636,41 +1097,29 @@ export const StaffManagementPage: React.FC = () => {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-slate-700">
                 Full Name *
-              </label>
               <Input
-                placeholder="Marcus Vance"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
                 Corporate Email *
-              </label>
               <Input
                 type="email"
-                placeholder="marcus.vance@guehr.internal"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
-            </div>
+            </label>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Job Title / Description
-            </label>
-            <Input
-              placeholder="Demo job title"
-              value={jobTitle}
-              onChange={(e) => setJobTitle(e.target.value)}
-            />
-          </div>
+          <label className="block text-xs font-semibold text-slate-700">
+            Job Title / Description
+            <Input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+          </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -683,27 +1132,24 @@ export const StaffManagementPage: React.FC = () => {
                 onChange={(e) => setPhone(e.target.value)}
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Department *
-              </label>
-              <select
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
-              >
-                {GROUP_DEPARTMENTS.map((name) => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
-            </div>
+            <DepartmentField value={department} onChange={setDepartment} departments={staffDepartments} />
           </div>
+          {departmentStaffError && <p role="alert" className="text-xs text-red-700">Unable to load all existing departments; you can enter another department manually.</p>}
+
+          <StaffAssignmentFields value={newDetails} onChange={setNewDetails} showAssignment organization={organization} organizationError={Boolean(organizationError)} />
+          <label className="block text-xs font-semibold text-slate-700">
+            Additional duties (one per line)
+            <textarea value={newDuties} onChange={(event) => setNewDuties(event.target.value)}
+              className="mt-1 min-h-20 w-full rounded-xl border border-slate-200 p-3 text-xs" />
+            <span className="mt-1 block font-normal text-slate-500">These labels do not change system permissions.</span>
+          </label>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-2">
               Topics / Categories Handled
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {categoriesError && <p role="alert" className="text-xs text-red-700">Unable to load topics. Retry before assigning topics.</p>}
               {categories?.map((c) => (
                 <label
                   key={c.id}
@@ -721,6 +1167,9 @@ export const StaffManagementPage: React.FC = () => {
             </div>
           </div>
 
+          {createMutation.isError && <p role="alert" className="text-xs text-red-700">
+            {staffErrorMessage(createMutation.error, 'Unable to create staff account.')}
+          </p>}
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <Button type="button" variant="ghost" onClick={() => setIsAddModalOpen(false)}>
               Cancel
@@ -737,6 +1186,7 @@ export const StaffManagementPage: React.FC = () => {
         onClose={() => setStaffAction(null)}
         title={
           staffAction?.action === 'edit' ? 'Edit staff profile'
+            : staffAction?.action === 'role' ? 'Change access role'
             : staffAction?.action === 'transfer' ? 'Transfer staff'
               : staffAction?.action === 'promote' ? 'Record promotion'
                 : 'Request termination'
@@ -767,74 +1217,121 @@ export const StaffManagementPage: React.FC = () => {
                       setEditValues((value) => ({ ...value, phone: event.target.value }))
                     } />
                   </label>
-                  <label className="text-xs font-semibold text-slate-700">
-                    Department
-                    <select value={editValues.department || ''} onChange={(event) =>
-                      setEditValues((value) => ({ ...value, department: event.target.value }))
-                    } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
-                      {STAFF_DEPARTMENTS.map((item) => <option key={item}>{item}</option>)}
-                    </select>
-                  </label>
+                  <DepartmentField value={editValues.department || ''} onChange={(department) =>
+                    setEditValues((value) => ({ ...value, department }))
+                  } departments={staffDepartments} />
                 </div>
+                {departmentStaffError && <p role="alert" className="text-xs text-red-700">Unable to load all existing departments; you can enter another department manually.</p>}
                 <label className="block text-xs font-semibold text-slate-700">
                   Job title
                   <Input value={editValues.job_title || ''} onChange={(event) =>
                     setEditValues((value) => ({ ...value, job_title: event.target.value }))
                   } />
                 </label>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Work location
-                    <Input value={editValues.work_location || ''} onChange={(event) =>
-                      setEditValues((value) => ({ ...value, work_location: event.target.value }))
-                    } />
-                  </label>
-                  <label className="text-xs font-semibold text-slate-700">
-                    Employment type
-                    <Input value={editValues.employment_type || ''} onChange={(event) =>
-                      setEditValues((value) => ({ ...value, employment_type: event.target.value }))
-                    } />
-                  </label>
-                  <label className="text-xs font-semibold text-slate-700">
-                    Manager
-                    <select
-                      value={editValues.manager_id || ''}
-                      onChange={(event) =>
-                        setEditValues((value) => ({ ...value, manager_id: event.target.value || undefined }))
-                      }
-                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                    >
-                      <option value="">No manager</option>
-                      {(staffList ?? [])
-                        .filter((staff) => staff.id !== staffAction.staff.id && staff.is_active)
-                        .map((staff) => (
-                          <option key={staff.id} value={staff.id}>{staff.name}</option>
-                        ))}
-                    </select>
-                  </label>
-                </div>
-                {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Date of birth (HR only)
-                      <Input type="date" value={editValues.date_of_birth || ''} onChange={(event) =>
-                        setEditValues((value) => ({ ...value, date_of_birth: event.target.value }))
-                      } />
+                {!isBackendMode && (
+                  <>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Access role
+                      <select value={editValues.role ?? staffAction.staff.role} onChange={(event) =>
+                        setEditValues((value) => ({ ...value, role: event.target.value as UserRole }))
+                      } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value={staffAction.staff.role}>{staffAction.staff.role.replaceAll('_', ' ')} (current)</option>
+                        {ASSIGNABLE_SCOPED_ROLES.filter((role) =>
+                          role !== staffAction.staff.role && canAssignScopedRole(currentUser, staffAction.staff, role)
+                        ).map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
+                      </select>
                     </label>
-                    <label className="text-xs font-semibold text-slate-700">
-                      Hire date (HR only)
-                      <Input type="date" value={editValues.hire_date || ''} onChange={(event) =>
-                        setEditValues((value) => ({ ...value, hire_date: event.target.value }))
-                      } />
-                    </label>
-                  </div>
+                    <p className="text-xs text-slate-500">
+                      Changing access replaces custom permissions and scopes with the selected role defaults limited to this employee’s company, unit and location. Workflows that cannot verify a location are unavailable. Global roles and broader scopes require a separate authorization process.
+                    </p>
+                  </>
                 )}
+                {isBackendMode && <p className="text-xs text-slate-500">
+                  Access role: {staffAction.staff.role.replaceAll('_', ' ')}. {currentUser.role === 'super_admin' ? 'Use Change access role in staff details to update it.' : 'Only a Super Admin can change access roles.'}
+                </p>}
+                <label className="block text-xs font-semibold text-slate-700">
+                  Additional duties (one per line)
+                  <textarea value={additionalDuties} onChange={(event) => setAdditionalDuties(event.target.value)}
+                    className="mt-1 min-h-20 w-full rounded-xl border border-slate-200 p-3 text-xs" />
+                  <span className="mt-1 block font-normal text-slate-500">These labels do not change system permissions.</span>
+                </label>
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-semibold text-slate-700">Topics handled</legend>
+                  {categoriesError && <p role="alert" className="text-xs text-red-700">Unable to load topics; existing assignments will be retained.</p>}
+                  <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
+                    {categories?.map((category) => (
+                      <label key={category.id} className="flex items-center gap-2 text-xs text-slate-600">
+                        <input type="checkbox" checked={(editValues.category_ids ?? []).includes(category.id)}
+                          onChange={(event) => {
+                            setCategoriesChanged(true)
+                            setEditValues((value) => ({
+                              ...value,
+                              category_ids: event.target.checked
+                                ? [...(value.category_ids ?? []), category.id]
+                                : (value.category_ids ?? []).filter((id) => id !== category.id),
+                            }))
+                          }} />
+                        {category.name}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+                  <StaffAssignmentFields value={editValues} onChange={setEditValues} showAssignment={isBackendMode} organization={organization} organizationError={Boolean(organizationError)} />
+                )}
+              </>
+            )}
+
+            {staffAction.action === 'role' && (
+              <>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Access role
+                  <select value={selectedAccessRole} onChange={(event) => {
+                    if (isBackendRole(event.target.value)) setSelectedAccessRole(event.target.value)
+                  }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                    <option value="staff">Staff</option>
+                    <option value="hr">HR Admin</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                </label>
+                <p className="text-xs text-slate-500">Server access changes on the next request; the user should refresh to update their menu. Finance and scoped management roles are not available in the live backend.</p>
               </>
             )}
 
             {staffAction.action === 'transfer' && (
               <>
-                <label className="block text-xs font-semibold text-slate-700">
+                {isBackendMode ? (
+                  <>
+                    <p className="text-xs text-slate-600">
+                      Transfers take effect immediately. The notice is queued for email delivery.
+                    </p>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Destination company
+                      <select required disabled={!organization} value={transferValues.company_id}
+                        onChange={(event) => setTransferValues((value) => ({
+                          ...value, company_id: event.target.value, unit_id: '',
+                        }))} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value="">Select a company</option>
+                        {organization?.companies.filter((item) => item.is_active).map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Destination unit
+                      <select required disabled={!organization} value={transferValues.unit_id}
+                        onChange={(event) => setTransferValues((value) => ({ ...value, unit_id: event.target.value }))}
+                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                        <option value="">Select a unit</option>
+                        {organization?.units.filter((item) => item.is_active && item.company_id === transferValues.company_id)
+                          .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                    {organizationError && <p role="alert" className="text-xs text-red-700">
+                      Unable to load the organization directory. Reload and try again.
+                    </p>}
+                  </>
+                ) : <label className="block text-xs font-semibold text-slate-700">
                   Destination company or operating unit
                   <select required value={transferValues.unit_id} onChange={(event) =>
                     setTransferValues((value) => ({ ...value, unit_id: event.target.value }))
@@ -843,20 +1340,29 @@ export const StaffManagementPage: React.FC = () => {
                       entity.status === 'active' && entity.type !== 'holding'
                     ).map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}
                   </select>
-                </label>
+                </label>}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs font-semibold text-slate-700">
                     Work location
-                    <Input required value={transferValues.work_location} onChange={(event) =>
+                    {isBackendMode ? <select required disabled={!organization} value={transferValues.work_location}
+                      onChange={(event) => setTransferValues((value) => ({ ...value, work_location: event.target.value }))}
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
+                      <option value="">Select a location</option>
+                      {organization?.locations.filter((item) => item.is_active).map((item) => (
+                        <option key={item.id} value={item.name}>{item.name}</option>
+                      ))}
+                    </select> : <Input required value={transferValues.work_location} onChange={(event) =>
                       setTransferValues((value) => ({ ...value, work_location: event.target.value }))
-                    } />
+                    } />}
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
                     Department
                     <select value={transferValues.department} onChange={(event) =>
                       setTransferValues((value) => ({ ...value, department: event.target.value }))
                     } className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs">
-                      {STAFF_DEPARTMENTS.map((item) => <option key={item}>{item}</option>)}
+                      {transferValues.department && !staffDepartments.includes(transferValues.department) &&
+                        <option value={transferValues.department}>Current: {transferValues.department}</option>}
+                      {staffDepartments.map((item) => <option key={item}>{item}</option>)}
                     </select>
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
@@ -867,7 +1373,8 @@ export const StaffManagementPage: React.FC = () => {
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
                     Effective date
-                    <Input required type="date" value={transferValues.effective_date} onChange={(event) =>
+                    <Input required type="date" max={isBackendMode ? new Date().toISOString().slice(0, 10) : undefined}
+                      value={transferValues.effective_date} onChange={(event) =>
                       setTransferValues((value) => ({ ...value, effective_date: event.target.value }))
                     } />
                   </label>
@@ -925,9 +1432,11 @@ export const StaffManagementPage: React.FC = () => {
               <Button type="button" variant="ghost" onClick={() => setStaffAction(null)}>Cancel</Button>
               <Button type="submit" disabled={
                 updateStaffMutation.isPending ||
+                changeRoleMutation.isPending ||
                 transferStaffMutation.isPending ||
                 promoteStaffMutation.isPending ||
-                requestTerminationMutation.isPending
+                requestTerminationMutation.isPending ||
+                (staffAction.action === 'role' && selectedAccessRole === staffAction.staff.role)
               }>
                 Save
               </Button>

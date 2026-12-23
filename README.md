@@ -1,4 +1,4 @@
-# GUE Group — Contact Hub & Operations Demo
+# GUE Group Operations Hub
 
 > Multi-site contact aggregation and additive operations demos for GUE Group's subsidiaries.
 
@@ -24,19 +24,23 @@ The GUE Educational Skills Training Centre is modeled as an operating unit of GU
 
 The **Group Operations** page provides synthetic work-queue examples for cyber and IT services, education, engineering, farming, manufacturing, mobility, financial inclusion, and realty. Status changes and new work items are held in page memory and reset on reload.
 
+In backend mode, Super Admins instead see a persistent Firestore work queue without the demo examples. Companies and units come from the organization directory; work items and status updates are audited. This queue does not connect to subsidiary systems or process banking transactions. Other scoped operations roles remain demo-only.
+
 The **Staff Management** directory includes the employee names, job descriptions, and departments from the supplied workbook as development data. Its department filter retains existing roster labels and offers shared functions plus areas relevant to the group's subsidiaries, including Operations, Administration, Finance, Agency Banking, Marketing, Training, IT & Cybersecurity, Engineering, Education, Agriculture, Mobility, Real Estate, and Industrial Parks. These records are read-only references in the demo; payroll account numbers and signatures are replaced with placeholders.
 
 ### Contact topics and internal requests
 
 The Inbox supports public website inquiries and staff-only internal requests. Categories can be configured for public, internal, or both audiences, and each category can name a default staff responder. Internal requests can be routed across companies, branches, and operating units to an active staff member assigned to the selected destination. The Inbox includes source filtering and shows the requesting unit, destination, and topic in the message details.
 
-The mock API persists internal requests alongside inbox messages. For backend integration, implement `POST /internal-requests` with `{ category_id, target_unit_id, assignee_id, subject, message }`, returning `{ message_id, status }`. `GET /messages` accepts `source_type=public|internal`; internal message responses include `source_type`, `source_unit_id`, `source_unit_name`, `target_unit_id`, and `target_unit_name`. The backend should validate category audience, destination membership, active staff status, and the requester's authorization.
+The live API persists internal requests alongside inbox messages. `POST /messages/internal-requests` accepts `{ category_id, target_unit_id, assignee_id, subject, message }`, returning `{ message_id, status }`. Destinations use `company:<id>` or `unit:<id>` from the authenticated request-routing directory. The backend validates the active topic, destination, and responder's membership transactionally.
 
 Staff can also create external organization follow-up records, for example a Guemoni agent recording a UBA terminal fault or BVN/NIN enrolment issue. UBA and custom organization names are supported. This is tracking-only: the demo does not email or contact the organization. Staff can update the record status and use internal notes to track follow-up. The requester and managers whose access scope covers the originating company, unit, and location can view the record; mock inbox and detail reads enforce this scope.
 
 For backend integration, implement `POST /external-requests` with `{ category_id, organization_name, contact_name?, contact_email?, subject, message }`, returning `{ message_id, status }`. Derive the requester and source scope from the authenticated user rather than trusting client-supplied identity. `GET /messages?source_type=external` and `GET /messages/:id` must enforce requester-or-scoped-manager access on the server. External message responses include `requester_id`, `source_company_id`, `source_unit_id`, `source_work_location`, and `external_organization`.
 
-The **Payroll** page retains the workbook's October payroll rows as reference data and creates a current-month draft from the current roster with zeroed pay fields for entry. Current staff records include company and employee work locations, which are also included in payroll CSV exports. Account numbers are replaced with `0000000000`; bank and signature fields use demo placeholders, and no signature marks are imported.
+The live frontend supports creating internal requests and external tracking records. Staff can see their own requests; HR and Super Admin can see all requests. External records remain tracking-only and cannot send email to the external organization.
+
+The live **Payroll** page creates server-side monthly periods from active staff records. Base salary defaults come from the staff qualification: FSLC ₦20,000, SSCE ₦25,000, ND ₦30,000, and HND/BSc ₦35,000; missing or unrecognized qualifications default to ₦20,000. HR and Super Admin can edit basic salary, deductions, backlog and allowances; Super Admin alone gives final approval and locks the period. The demo Payroll page remains available for browser-only scenario testing. Account numbers are displayed only by their final four digits and full account numbers are never returned by payroll APIs.
 
 Staff with unit-scoped payroll-entry permission can update payroll fields and submit a draft. The approval flow is **payroll entry → West Africa Schools unit head → subsidiary head → group head**. Staff assigned Billing & Invoices and Technical & Customer Support duties can enter payroll only for their permitted unit; these duty labels do not grant approval or export rights. The subsidiary submission appears in the central preview before final group approval. Demo personas include unit-scoped payroll-entry staff, assigned company and branch managers, and the GMD. Approved company payrolls can be downloaded as CSV or shared through the browser's share/clipboard feature. Workflow changes are held in page memory and reset on reload.
 
@@ -44,15 +48,19 @@ Payslips are released only after final group approval, rather than at an earlier
 
 ### Meetings and workforce lifecycle
 
-The **Meetings & Events** page lets branch managers and higher line-management roles notify their scoped team. The GMD can also invite company managers and head-office staff, optionally including branch managers, or announce to all active staff. Inviting an officer with a higher role requires a reason; the officer receives an accept/decline request. Staff-specific notifications are scoped to the recipient.
+In live mode, Super Admins can schedule meetings for selected active users or all active users (up to 200 invitees); invitees can accept or decline once. Invitations and responses create in-app notifications, not email. Super Admins see all meetings; other users see meetings they were invited to. Scoped manager audiences and higher-ranking invitation workflows remain demo-only.
 
-Managers can edit lower-ranked staff profiles within their scope, transfer staff, and record promotions; peers and higher-ranked staff are not editable through manager actions. HR alone can update birth and hire dates. Termination requests require HR review followed by an executive approval; staff access is deactivated only after final approval. Transfer and termination letter email is simulated in this demo. Birthday, hire-anniversary, and promotion notifications are generated by the mock notification flow; production should run date-based celebrations from a backend scheduler.
+Click a staff name to view their details. Managers can edit lower-ranked staff profiles within their scope, add or remove descriptive duties and topic assignments, transfer staff, and record promotions; peers and higher-ranked staff are not editable through manager actions. Authorized officers can also change an active subordinate to an available scoped access role below their own rank. This replaces any custom permissions and scopes with that role's defaults, limited to the employee's current company, unit and location; all three must be present. Workflows that cannot verify a location remain unavailable for location-scoped roles. Global roles and broader or multi-company access cannot be assigned through this control. Additional duty labels do not grant permissions. HR alone can update birth and hire dates. Termination requests require HR review followed by an executive approval; staff access is deactivated only after final approval. Transfer and termination letter email is simulated in this demo. Birthday, hire-anniversary, and promotion notifications are generated by the mock notification flow; production should run date-based celebrations from a backend scheduler.
 
-For backend integration, implement authenticated, server-authorized endpoints for `PATCH /staff/:id` (profile fields only), `POST /staff/:id/transfer` (employment-scope changes), `POST /staff/:id/promotions`, `POST /staff/:id/termination-requests`, `GET /staff-termination-requests`, and `PATCH /staff-termination-requests/:id/approval`. `POST /staff/:id/transfer` should generate and email the transfer letter; final termination approval must revoke active sessions immediately and send the termination notice. Meetings use `GET /meetings`, `POST /meetings`, and `PATCH /meetings/:id/response`; enforce role, scope, higher-rank reason, and invitee identity on the server. `GET /notifications` and notification read endpoints must filter by the authenticated user. Never rely on frontend role checks as authorization.
+In backend mode, HR and Super Admin can create active staff accounts and edit staff contact and employment details, dates, descriptive duties and topic assignments; they can also activate or deactivate staff access. Imported contact and next-of-kin information can be edited separately from the staff details view. Super Admins can see and edit admin profiles and change another user's access role between Staff, HR Admin and Super Admin. Role changes are audited, protect against stale updates and self-changes, and cannot remove the last active Super Admin. Affected users should refresh their session to update the interface. Company, unit and work-location selectors load the Firestore organization directory; the selected company's units appear first, and choosing a unit selects its parent company. HR and Super Admin can add work locations from the staff directory. Head Office is a unit of GUE Group Limited; West Africa Redeemer Schools and GUE Skills Training Centre are units of GUE Educational Limited. Guemoni, GUE Smart Farming, GUE Industrial Parks and GUE Cyber have their own subsidiary units. The department dropdown includes existing staff departments and an option for a new name, excluding known company, unit and location names and their common legacy aliases; an existing free-text assignment is shown as current and remains unchanged until explicitly replaced. In mock mode, locations are stored only in browser localStorage. The other scoped management and finance roles are demo-only and are not assignable in backend mode. New accounts queue a password-setup email, which is not delivered while the local email worker is disabled. Bank details remain self-service and are not exposed in the staff directory.
+
+Imported contact responses are available in the staff-details view. Personal email, address and next-of-kin information are kept separately from the directory and can be edited there. Access is restricted to HR and Super Admin, with admin-account details restricted to Super Admin; reads and edits are audited. Imported accounts created directly in Firebase do not automatically receive password-setup emails.
+
+Live transfers take effect immediately and require an active company, matching unit, and work location. The server rejects stale assignments and future effective dates, and queues a transfer notice for email delivery. Broader staff lifecycle, scoped roles and meeting audiences require backend-enforced authorization and approvals. Never rely on frontend role checks as authorization.
 
 ### Recruitment, onboarding, and business workflow adoption
 
-The **Recruitment & Onboarding** demo follows a gated applicant lifecycle: application → screening → scheduled interview → recorded evaluation → offer awaiting the candidate's response → hired or closed. An offer cannot be issued until the interview evaluation has a 1–5 rating and written feedback. Early-stage closure requires a reason; a pending offer is closed by recording the candidate's decline. Recording offer acceptance starts a checklist whose tasks have named functional owners (HR, hiring manager, IT, or the new employee). The job openings and applications are fictional seed data and browser storage only; do not enter real applicant information. This demo does not email offers, create production employee accounts, collect CVs or identity documents, or perform background checks.
+Live HR and Super Admin users can create, list, pause, and reopen job openings for active companies. Live candidate applications and onboarding are not yet available; do not enter candidate details in the openings screen. The **Recruitment & Onboarding** demo follows a gated applicant lifecycle: application → screening → scheduled interview → recorded evaluation → offer awaiting the candidate's response → hired or closed. Demo openings and applications are fictional and stored in the browser; do not enter real applicant information.
 
 The workflow is informed by the Frappe HRMS recruitment and onboarding pattern: [Job Applicant](https://docs.frappe.io/hr/job-applicant), [Interview](https://docs.frappe.io/hr/interview), and [Employee Onboarding](https://docs.frappe.io/hr/employee-onboarding). The app is adopting workflow conventions, not embedding or redistributing Frappe code. For production, the backend must enforce HR authorization, retain a server-side audit trail, apply a defined candidate-data retention policy, and create the employee/onboarding records transactionally after offer acceptance. Implement `GET /recruitment`, `POST /recruitment/applications`, `PATCH /recruitment/applications/:id/screening`, `POST /recruitment/applications/:id/interviews`, `PATCH /recruitment/applications/:id/interviews/evaluation`, `POST /recruitment/applications/:id/offers`, `PATCH /recruitment/applications/:id/rejection`, `PATCH /recruitment/applications/:id/offer-response`, and `PATCH /recruitment/applications/:id/onboarding-tasks/:taskId`. Derive the actor from the authenticated session; never trust a client-supplied role or user ID.
 
@@ -138,14 +146,46 @@ Built strictly to the **HR Contact Hub Project Scope & API Specification**, read
 ## 📡 Ready to Consume API Architecture
 
 The application is structured with a modular service layer (`src/services/api.ts`).
-To target your live backend:
+The `HR-backend` folder can hold a separate clone of the backend repository; it is
+ignored by frontend Git, tests, and lint. It retains its own Git history and dependencies.
+
+### Local backend connection
+
+1. In `HR-backend`, install dependencies with `npm ci` and configure `.env` as
+   described in its README. Use a separate development Firebase project, and add
+   `http://127.0.0.1:5173` to `ALLOWED_ORIGINS` (also add `http://localhost:5173`
+   if using that origin). Never commit service-account credentials or passwords.
+2. Start the backend with `npm start` in `HR-backend`.
+3. Create a frontend `.env.local` containing:
+   ```text
+   VITE_USE_MOCK_API=false
+   VITE_API_BASE_URL=http://127.0.0.1:3000/api/v1
+   ```
+4. Restart the frontend development server and sign in with an active backend
+   account. Removing `.env.local` and restarting returns the app to demo mode.
+
+Signed-in users can open **My profile** from the sidebar to update their display
+name and phone number. Password changes use a Firebase reset email; email,
+roles, and employment details remain administrator-managed.
+
+Employees can save their own bank details from **My profile** after confirming
+their password. The API stores these separately and displays only the last four
+account digits. Live payroll periods read these records and display only the bank name and final four account digits. Payslip email delivery is not yet confirmed; do not treat a queued or draft payroll as delivered.
+
+The backend supports the core contact hub but does not yet implement all of the
+group-operation workflows and scoped roles shown in the demo. Those workflows must
+not be treated as live until their API contracts and server authorization are integrated.
+
+To target an existing backend:
 
 1. In `.env`:
    ```bash
    VITE_USE_MOCK_API=false
    VITE_API_BASE_URL=https://your-api-domain.com/api/v1
    ```
-2. The Axios client automatically adds `Authorization: Bearer <JWT>` to all dashboard requests and formats requests matching PDF Section 7:
+2. The Axios client adds `Authorization: Bearer <JWT>` to authenticated requests.
+   The following list includes both existing integrations and proposed endpoints;
+   consult the backend README and frontend service before relying on any workflow:
    - `POST /public/contact` (Intake with `X-Site-Key`)
    - `GET /messages` & `GET /messages/:id`
    - `POST /internal-requests` (staff internal request routed by topic, destination, and named assignee)
@@ -157,7 +197,7 @@ To target your live backend:
    - `GET /staff` & `POST /staff`
    - `PATCH /staff/:id`, `POST /staff/:id/transfer`, and `POST /staff/:id/promotions`
    - `POST /staff/:id/termination-requests`, `GET /staff-termination-requests`, and `PATCH /staff-termination-requests/:id/approval`
-   - `GET /meetings`, `POST /meetings`, and `PATCH /meetings/:id/response`
+   - `GET /meetings`, `POST /meetings`, and `POST /meetings/:id/response`
    - `GET /recruitment`, `POST /recruitment/applications`, and the application screening, interview, offer-response, and onboarding-task endpoints documented above
    - `GET /pos/dashboard` (server-scoped Loyverse catalog/receipts and outlet capabilities)
    - `POST /pos/sales` (authorize checkout, validate items/payment, and create a Loyverse receipt)

@@ -39,8 +39,8 @@ export const PublicIntakeModal: React.FC<PublicIntakeModalProps> = ({ open, onCl
         if (sites.length && !selectedWebsiteId) setSelectedWebsiteId(sites[0].id)
       })
       api.categories.list().then((cats) => {
-        const publicCategories = cats.filter(
-          (category) => category.audience !== 'internal' && category.audience !== 'external'
+        const publicCategories = cats.filter((category) =>
+          category.audience !== 'internal' && category.audience !== 'external'
         )
         setCategories(publicCategories)
         if (
@@ -157,7 +157,7 @@ export const PublicIntakeModal: React.FC<PublicIntakeModalProps> = ({ open, onCl
             Message registered with ID: <span className="font-mono font-bold">{successResult}</span>
           </p>
           <p className="text-xs text-slate-400 mt-2">
-            Dispatched to GUE HR Unified Inbox and auto-routed according to category rules.
+            Dispatched to the GUE Group Operations Hub inbox and auto-routed according to category rules.
           </p>
         </div>
       ) : (

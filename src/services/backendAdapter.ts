@@ -30,6 +30,13 @@ export interface BackendUser {
   role: 'super_admin' | 'hr' | 'staff' | string
   department?: string | null
   phone?: string | null
+  job_title?: string | null
+  company_id?: string | null
+  unit_id?: string | null
+  work_location?: string | null
+  date_of_birth?: string | null
+  hire_date?: string | null
+  additional_roles?: string[]
   is_active?: boolean
   category_ids?: string[]
   workload?: {
@@ -65,9 +72,8 @@ export interface BackendCategory {
   id: string
   name: string
   default_assignee_id?: string | null
-  description?: string
-  audience?: string
-  keywords?: string[]
+  description?: string | null
+  audience?: 'public' | 'internal' | 'external' | 'all'
   is_active?: boolean
   created_at?: string
 }
@@ -105,10 +111,18 @@ export interface BackendMessageResponse {
 
 export interface BackendMessage {
   id: string
-  website_id?: string
+  website_id: string | null
   website?: { id: string; name: string; domain?: string }
   sender_name: string
-  sender_email: string
+  sender_email: string | null
+  source_type?: 'public' | 'internal' | 'external'
+  created_by?: string | null
+  source_company_id?: string | null
+  source_unit_id?: string | null
+  source_work_location?: string | null
+  target_unit_id?: string | null
+  organization_name?: string | null
+  contact_name?: string | null
   sender_phone?: string | null
   subject: string
   body: string
@@ -150,8 +164,11 @@ export interface BackendNotification {
   id: string
   user_id?: string | null
   title: string
-  message: string
-  type?: NotificationItem['type']
+  message?: string
+  body?: string
+  type?: string
+  entity?: string | null
+  entity_id?: string | null
   link?: string | null
   read_at?: string | null
   is_read?: boolean
@@ -304,6 +321,13 @@ export function mapBackendUser(user: BackendUser): User {
     role: asUserRole(user.role),
     department: user.department ?? undefined,
     phone: user.phone ?? undefined,
+    job_title: user.job_title ?? undefined,
+    company_id: user.company_id ?? undefined,
+    unit_id: user.unit_id ?? undefined,
+    work_location: user.work_location ?? undefined,
+    date_of_birth: user.date_of_birth ?? undefined,
+    hire_date: user.hire_date ?? undefined,
+    additional_roles: user.additional_roles ?? [],
     is_active: user.is_active ?? true,
     categories: user.category_ids ?? [],
     job_title: user.job_title ?? undefined,
@@ -346,11 +370,9 @@ export function mapBackendCategory(category: BackendCategory): Category {
     name: category.name,
     slug: slugify(category.name),
     color: paletteColor(category.id || category.name),
-    audience: mapCategoryAudience(category.audience),
+    audience: category.audience === 'all' || !category.audience ? 'both' : category.audience,
     default_assignee_id: category.default_assignee_id ?? null,
-    description: category.description,
-    keywords: category.keywords,
-    is_active: category.is_active,
+    description: category.description ?? undefined,
   }
 }
 
@@ -486,20 +508,18 @@ export function mapBackendMessage(
           name: message.category_id || 'Uncategorized',
         }
 
-  const websiteId = message.website?.id ?? message.website_id ?? message.source_type ?? 'unknown'
-  const websiteName =
-    message.website?.name ??
-    (message.source_type === 'internal'
-      ? 'Internal Request'
-      : message.source_type === 'external'
-        ? 'External Follow-up'
-        : websiteId)
-  const website = {
-    id: websiteId,
-    name: websiteName,
-    domain: message.website?.domain,
-    color: findById(references.websites, websiteId)?.color,
-  }
+  const website = message.website
+    ? {
+        id: message.website.id,
+        name: message.website.name,
+        domain: message.website.domain,
+        color: findById(references.websites, message.website.id)?.color,
+      }
+    : {
+        id: message.website_id ?? '',
+        name: message.website_id ?? (message.source_type === 'external' ? 'External request' : 'Internal request'),
+        color: findById(references.websites, message.website_id)?.color,
+      }
 
   const responses = message.responses?.map((item) => mapBackendResponse(item, references))
   const notes = message.notes?.map((item) => mapBackendNote(item, references))
@@ -515,26 +535,26 @@ export function mapBackendMessage(
 
   return {
     id: message.id,
-    website_id: message.website_id ?? website.id,
+    website_id: message.website_id ?? '',
     website,
     sender_name: message.sender_name,
-    sender_email: message.sender_email,
+    sender_email: message.sender_email ?? '',
     sender_phone: message.sender_phone ?? undefined,
     subject: message.subject,
     body: message.body,
     category_id: message.category_id || category.id,
     category,
-    source_type: (message.source_type as Message['source_type']) ?? 'public',
-    requester_id: message.requester_id,
-    source_company_id: message.source_company_id,
-    source_work_location: message.source_work_location,
-    source_unit_id: message.source_unit_id,
-    source_unit_name: message.source_unit_name,
-    target_unit_id: message.target_unit_id,
-    target_unit_name: message.target_unit_name,
-    external_organization: message.external_organization ?? message.organization_name,
-    external_contact_name: message.external_contact_name ?? message.contact_name,
-    external_contact_email: message.external_contact_email ?? message.contact_email,
+    source_type: message.source_type ?? 'public',
+    requester_id: message.created_by ?? undefined,
+    source_company_id: message.source_company_id ?? undefined,
+    source_unit_id: message.source_unit_id ?? undefined,
+    source_unit_name: message.source_unit_id ?? undefined,
+    source_work_location: message.source_work_location ?? undefined,
+    target_unit_id: message.target_unit_id ?? undefined,
+    target_unit_name: message.target_unit_id ?? undefined,
+    external_organization: message.organization_name ?? undefined,
+    external_contact_name: message.contact_name ?? undefined,
+    external_contact_email: message.source_type === 'external' ? message.sender_email ?? undefined : undefined,
     status: message.status,
     assigned_to: mapAssignedUser(message.assigned_to, references),
     assigned_by: mapActor(message.assigned_by, references),
@@ -588,13 +608,15 @@ export function mapBackendStaffPerformance(
 }
 
 export function mapBackendNotification(notification: BackendNotification): NotificationItem {
+  const type = notification.type
   return {
     id: notification.id,
     user_id: notification.user_id ?? undefined,
     title: notification.title,
-    message: notification.message,
-    type: notification.type || 'info',
-    link: notification.link ?? undefined,
+    message: notification.body ?? notification.message ?? '',
+    type: type === 'warning' || type === 'success' || type === 'urgent' ? type : 'info',
+    link: notification.link ?? (notification.entity === 'meeting' && notification.entity_id
+      ? `/meetings?meeting=${encodeURIComponent(notification.entity_id)}` : undefined),
     is_read: notification.is_read ?? Boolean(notification.read_at),
     created_at: notification.created_at,
   }

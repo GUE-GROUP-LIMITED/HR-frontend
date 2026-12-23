@@ -8,10 +8,11 @@ import {
   SUBSIDIARY_HEAD_DEMO_USERS,
   UNIT_HEAD_DEMO_USERS,
   WORKBOOK_ROLE_DEMO_USERS,
+  WORKBOOK_STAFF_DIRECTORY,
 } from '@/services/operationsData'
 import { api, USE_MOCK_API, clearAuthSession, getStoredAccessToken } from '@/services/api'
 
-const AUTH_USERS: User[] = [
+const AUTH_USERS: User[] = [...new Map([
   ...INITIAL_USERS,
   GROUP_HEAD_DEMO_USER,
   GROUP_OFFICE_PAYROLL_APPROVER,
@@ -19,7 +20,8 @@ const AUTH_USERS: User[] = [
   ...PAYROLL_ENTRY_DEMO_USERS,
   ...UNIT_HEAD_DEMO_USERS,
   ...WORKBOOK_ROLE_DEMO_USERS,
-]
+  ...WORKBOOK_STAFF_DIRECTORY,
+].map((user) => [user.id, user])).values()]
 const SAFE_DEMO_USER = INITIAL_USERS.find((user) => user.role === 'staff') ?? INITIAL_USERS[0]
 
 const BACKEND_GUEST_USER: User = {
@@ -43,31 +45,38 @@ interface AuthContextType {
   logout: () => Promise<void> | void
   login: (email: string) => boolean
   loginWithPassword: (email: string, password: string) => Promise<User>
+  updateProfile: (payload: { name: string; phone: string | null }) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-const isDemoUserActive = (user: User) => {
+const getStoredDemoUsers = (): User[] | null => {
   try {
     const storedUsers = localStorage.getItem('gue_hr_users_v1')
-    if (!storedUsers) return user.is_active
-    const users = JSON.parse(storedUsers) as User[]
-    return users.find((item) => item.id === user.id)?.is_active ?? user.is_active
+    return storedUsers ? JSON.parse(storedUsers) as User[] : []
   } catch (error) {
-    console.error('Unable to verify demo user status:', error)
-    return false
+    console.error('Unable to load demo user records:', error)
+    return null
   }
+}
+
+const getDemoUser = (user: User): User => {
+  const stored = getStoredDemoUsers()
+  if (!stored) return { ...user, is_active: false }
+  return stored.find((item) => item.id === user.id) ?? user
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isBackendMode = !USE_MOCK_API
+  const [allUsers, setAllUsers] = useState(() => AUTH_USERS.map(getDemoUser))
   const [currentUser, setCurrentUser] = useState<User>(() => {
     if (isBackendMode) return BACKEND_GUEST_USER
     const saved = localStorage.getItem('gue_hr_active_user')
     if (saved) {
       try {
         const user = JSON.parse(saved) as User
-        if (isDemoUserActive(user)) return user
+        const latestUser = getDemoUser(user)
+        if (latestUser.is_active) return latestUser
         localStorage.removeItem('gue_hr_active_user')
         return SAFE_DEMO_USER
       } catch {
@@ -127,17 +136,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('gue:staff-deactivated', handleStaffDeactivated)
   }, [currentUser.id, isBackendMode])
 
+  useEffect(() => {
+    if (isBackendMode) return
+    const refreshUsers = () => {
+      setAllUsers(AUTH_USERS.map(getDemoUser))
+      setCurrentUser((user) => {
+        const latestUser = getDemoUser(user)
+        return latestUser.is_active ? latestUser : SAFE_DEMO_USER
+      })
+    }
+    window.addEventListener('gue:staff-updated', refreshUsers)
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'gue_hr_users_v1') refreshUsers()
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => {
+      window.removeEventListener('gue:staff-updated', refreshUsers)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [isBackendMode])
+
   const switchUser = (userId: string) => {
     if (isBackendMode) return
-    const found = AUTH_USERS.find((u) => u.id === userId)
-    if (found && isDemoUserActive(found)) {
-      setCurrentUser(found)
+    const found = allUsers.find((u) => u.id === userId)
+    if (found) {
+      const latestUser = getDemoUser(found)
+      if (latestUser.is_active) setCurrentUser(latestUser)
     }
   }
 
   const switchRole = (role: UserRole) => {
     if (isBackendMode) return
-    const found = AUTH_USERS.find((u) => u.role === role && isDemoUserActive(u))
+    const found = allUsers.map(getDemoUser).find((u) => u.role === role && u.is_active)
     if (found) {
       setCurrentUser(found)
     }
@@ -145,8 +175,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = (email: string): boolean => {
     if (isBackendMode) return false
-    const found = AUTH_USERS.find((u) => u.email.toLowerCase() === email.toLowerCase())
-    if (found && isDemoUserActive(found)) {
+    const found = allUsers.map(getDemoUser).find((u) => u.email.toLowerCase() === email.toLowerCase())
+    if (found && found.is_active) {
       setCurrentUser(found)
       return true
     }
@@ -158,6 +188,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(session.user)
     setIsAuthenticated(true)
     return session.user
+  }
+
+  const updateProfile = async (payload: { name: string; phone: string | null }) => {
+    const updated = await api.auth.updateProfile(currentUser, payload)
+    setCurrentUser((user) => user.id === updated.id ? updated : user)
   }
 
   const logout = async () => {
@@ -184,10 +219,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         switchUser,
         switchRole,
-        allUsers: isBackendMode ? (isAuthenticated ? [currentUser] : []) : AUTH_USERS,
+        allUsers: isBackendMode ? (isAuthenticated ? [currentUser] : []) : allUsers,
         logout,
         login,
         loginWithPassword,
+        updateProfile,
       }}
     >
       {children}

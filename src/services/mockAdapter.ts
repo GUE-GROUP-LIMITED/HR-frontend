@@ -30,9 +30,7 @@ import {
   StaffTransferPayload,
   CreateStaffPayload,
   UpdateStaffPayload,
-  UpdateWebsitePayload,
-  CreateOperationalWorkItemPayload,
-  UpdateOperationalWorkItemPayload,
+  WorkLocation,
 } from '@/types/api'
 import {
   GroupEntity,
@@ -64,7 +62,9 @@ import {
 import {
   canManageStaffMember,
   canViewStaffMember,
+  canAssignScopedRole,
   hasScopedPermission,
+  scopedRoleAssignment,
   USER_ROLE_RANK,
 } from '@/lib/access'
 import { canApproveGroupPayroll } from '@/lib/payroll'
@@ -118,8 +118,11 @@ const STORAGE_KEYS = {
   POS_SALES: 'gue_hr_pos_sales_v1',
   WEB_ORDERS: 'gue_hr_logistics_website_orders_v1',
   POS_CATALOG: 'gue_hr_pos_catalog_v1',
-  OPERATION_WORK_ITEMS: 'gue_hr_operation_work_items_v1',
+  WORK_LOCATIONS: 'gue_hr_work_locations_v1',
 }
+const DEFAULT_WORK_LOCATIONS: WorkLocation[] = ['Wannune', 'Gboko', 'Asukunya', 'Makurdi', 'Abuja']
+  .map((name) => ({ id: name.toLowerCase(), name, is_active: true }))
+const normalizeLocationName = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 const CATEGORY_SEED_MIGRATION_KEY = 'gue_hr_category_group_seed_v1'
 const MEETING_CREATOR_ROLES: UserRole[] = [
   'super_admin',
@@ -297,6 +300,29 @@ export class MockApiService {
     localStorage.removeItem(STORAGE_KEYS.POS_SALES)
     localStorage.removeItem(STORAGE_KEYS.WEB_ORDERS)
     localStorage.removeItem(STORAGE_KEYS.POS_CATALOG)
+    localStorage.removeItem(STORAGE_KEYS.WORK_LOCATIONS)
+  }
+
+  static getWorkLocations(): WorkLocation[] {
+    const stored = localStorage.getItem(STORAGE_KEYS.WORK_LOCATIONS)
+    return stored ? JSON.parse(stored) as WorkLocation[] : structuredClone(DEFAULT_WORK_LOCATIONS)
+  }
+
+  static createWorkLocation(input: string): WorkLocation {
+    if (!input.trim() || input.trim().length > 200 || Array.from(input).some((character) => {
+      const code = character.charCodeAt(0)
+      return code < 32 || code === 127
+    })) {
+      throw new Error('Location name must contain 1-200 characters')
+    }
+    const name = input.trim().replace(/\s+/g, ' ')
+    const locations = this.getWorkLocations()
+    if (locations.some((location) => normalizeLocationName(location.name) === normalizeLocationName(name))) {
+      throw new Error('A work location with this name already exists')
+    }
+    const location = { id: normalizeLocationName(name), name, is_active: true }
+    localStorage.setItem(STORAGE_KEYS.WORK_LOCATIONS, JSON.stringify([...locations, location]))
+    return location
   }
 
   static async getPosDashboard(actor: User): Promise<PosDashboardData> {
@@ -1030,6 +1056,20 @@ export class MockApiService {
   }
 
   // --- Users / Staff ---
+  static async updateOwnProfile(actor: User, payload: { name: string; phone: string | null }): Promise<User> {
+    const name = payload.name.trim()
+    if (!name || name.length > 120) throw new Error('Name must contain 1-120 characters')
+    if (payload.phone !== null && payload.phone.length > 50) throw new Error('Phone must be at most 50 characters')
+    const users = await this.getUsers()
+    const index = users.findIndex((user) => user.id === actor.id)
+    const updated = { ...(index >= 0 ? users[index] : actor), name, phone: payload.phone?.trim() || undefined }
+    if (index >= 0) users[index] = updated
+    else users.push(updated)
+    saveToStorage(STORAGE_KEYS.USERS, users)
+    window.dispatchEvent(new CustomEvent('gue:staff-updated', { detail: { userId: actor.id } }))
+    return updated
+  }
+
   static async getUsers(): Promise<User[]> {
     await delay()
     const storedUsers = getFromStorage<User[]>(STORAGE_KEYS.USERS, INITIAL_USERS)
@@ -1043,7 +1083,7 @@ export class MockApiService {
           ? {
               ...seed,
               ...user,
-              job_title: user.job_title || seed.job_title,
+              job_title: user.job_title ?? seed.job_title,
               company_id: user.company_id || seed.company_id,
             }
           : seed
@@ -1065,7 +1105,9 @@ export class MockApiService {
         (s) =>
           s.name.toLowerCase().includes(q) ||
           s.email.toLowerCase().includes(q) ||
-          s.job_title?.toLowerCase().includes(q)
+          s.job_title?.toLowerCase().includes(q) ||
+          s.department?.toLowerCase().includes(q) ||
+          s.work_location?.toLowerCase().includes(q)
       )
     }
     if (filters?.department) {
@@ -1087,6 +1129,12 @@ export class MockApiService {
       role: 'staff',
       department: payload.department,
       job_title: payload.job_title,
+      company_id: payload.company_id,
+      unit_id: payload.unit_id,
+      work_location: payload.work_location,
+      date_of_birth: payload.date_of_birth,
+      hire_date: payload.hire_date,
+      additional_roles: payload.additional_roles,
       phone: payload.phone || '',
       avatar: `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80`,
       is_active: true,
@@ -1108,6 +1156,14 @@ export class MockApiService {
     if (!actor || !canManageStaffMember(actor, currentStaff)) {
       throw new Error('You do not have permission to edit this staff member')
     }
+    const allowedFields = [
+      'name', 'email', 'phone', 'department', 'job_title', 'company_id', 'unit_id',
+      'work_location', 'date_of_birth', 'hire_date', 'category_ids', 'additional_roles',
+      'role', 'is_active',
+    ]
+    if (Object.keys(payload).some((key) => !allowedFields.includes(key))) {
+      throw new Error('The staff update contains unsupported fields')
+    }
     if (
       payload.company_id !== undefined ||
       payload.unit_id !== undefined ||
@@ -1126,17 +1182,30 @@ export class MockApiService {
       throw new Error('Only HR can update date-of-birth and hire-date fields')
     }
 
-    const { category_ids, ...profile } = payload
+    const { category_ids, role, additional_roles, ...profile } = payload
+    if (role !== undefined && role !== currentStaff.role && !canAssignScopedRole(actor, currentStaff, role)) {
+      throw new Error('This access role cannot be assigned within your authority or the staff assignment is incomplete')
+    }
+    if (additional_roles !== undefined && (
+      !Array.isArray(additional_roles) ||
+      additional_roles.some((item) => typeof item !== 'string' || !item.trim()) ||
+      new Set(additional_roles.map((item) => item.trim().toLowerCase())).size !== additional_roles.length
+    )) {
+      throw new Error('Additional duties must be non-empty and unique')
+    }
     const updatedStaff = {
       ...currentStaff,
       ...profile,
       categories: category_ids ?? currentStaff.categories,
+      ...(additional_roles !== undefined && { additional_roles: additional_roles.map((item) => item.trim()) }),
+      ...(role !== undefined && role !== currentStaff.role && scopedRoleAssignment(currentStaff, role)),
     }
     if (!canManageStaffMember(actor, updatedStaff)) {
       throw new Error('The updated staff scope is outside your management authority')
     }
     users[index] = updatedStaff
     saveToStorage(STORAGE_KEYS.USERS, users)
+    window.dispatchEvent(new CustomEvent('gue:staff-updated', { detail: { userId: id } }))
     await this.logAudit(
       actor.id,
       actor.name,
@@ -1144,7 +1213,9 @@ export class MockApiService {
       'UPDATE_STAFF_PROFILE',
       'User',
       id,
-      { updated_fields: Object.keys(profile) }
+      { updated_fields: Object.keys(payload), ...(role && role !== currentStaff.role
+        ? { previous_role: currentStaff.role, new_role: role }
+        : {}) }
     )
     return users[index]
   }
@@ -1152,12 +1223,12 @@ export class MockApiService {
   private static async getManagementUsers(): Promise<User[]> {
     const storedUsers = await this.getUsers()
     const demoUsers = [
-      ...storedUsers,
       GROUP_HEAD_DEMO_USER,
       GROUP_OFFICE_PAYROLL_APPROVER,
       ...SUBSIDIARY_HEAD_DEMO_USERS,
       ...UNIT_HEAD_DEMO_USERS,
       ...PAYROLL_ENTRY_DEMO_USERS,
+      ...storedUsers,
     ]
     return [...new Map(demoUsers.map((user) => [user.id, user])).values()]
   }
@@ -1993,7 +2064,9 @@ export class MockApiService {
     const site = websites.find((w) => w.site_key === payload.website_key) || websites[0]
 
     const categories = await this.getCategories()
-    const publicCategories = categories.filter((category) => category.audience !== 'internal')
+    const publicCategories = categories.filter((category) =>
+      category.audience !== 'internal' && category.audience !== 'external'
+    )
     const category = publicCategories.find(
       (item) => item.slug === payload.category || item.id === payload.category
     ) ?? publicCategories[0]
@@ -2063,7 +2136,7 @@ export class MockApiService {
     const [categories, users] = await Promise.all([this.getCategories(), this.getUsers()])
     const category = categories.find((item) => item.id === payload.category_id)
     if (!category) throw new Error('Request category not found')
-    if (category.audience === 'public') {
+    if (category.audience === 'public' || category.audience === 'external') {
       throw new Error('This category is not available for internal requests')
     }
 
@@ -2163,7 +2236,7 @@ export class MockApiService {
     const categories = await this.getCategories()
     const category = categories.find((item) => item.id === payload.category_id)
     if (!category) throw new Error('Request category not found')
-    if (category.audience === 'public') {
+    if (category.audience === 'public' || category.audience === 'internal') {
       throw new Error('This category is not available for staff requests')
     }
 

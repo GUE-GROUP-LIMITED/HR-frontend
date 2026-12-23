@@ -32,7 +32,7 @@ interface MessageDetailDrawerProps {
 }
 
 export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messageId, onClose }) => {
-  const { currentUser, role } = useAuth()
+  const { currentUser, role, isBackendMode } = useAuth()
   const queryClient = useQueryClient()
 
   const [activeTab, setActiveTab] = useState<'conversation' | 'notes' | 'history'>('conversation')
@@ -61,6 +61,12 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
   const { data: categories } = useQuery({
     queryKey: ['categories'],
     queryFn: () => api.categories.list(),
+  })
+
+  const { data: routing } = useQuery({
+    queryKey: ['request-routing'],
+    queryFn: api.messages.requestRouting,
+    enabled: isBackendMode && !!messageId,
   })
 
   // Mutation: Send reply
@@ -309,13 +315,15 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
                   <div>
                     <span className="block text-slate-400">From unit</span>
                     <span className="font-semibold text-slate-800">
-                      {message.source_unit_name || 'Staff'}
+                      {routing?.units.find((unit) => unit.id === message.source_unit_id)?.name || message.source_unit_name || 'Staff'}
                     </span>
                   </div>
                   <div>
                     <span className="block text-slate-400">Destination</span>
                     <span className="font-semibold text-slate-800">
-                      {message.target_unit_name || 'Not specified'}
+                      {routing?.units.find((unit) => `unit:${unit.id}` === message.target_unit_id)?.name
+                        || routing?.companies.find((company) => `company:${company.id}` === message.target_unit_id)?.name
+                        || message.target_unit_name || 'Not specified'}
                     </span>
                   </div>
                   <div>
@@ -331,13 +339,13 @@ export const MessageDetailDrawer: React.FC<MessageDetailDrawerProps> = ({ messag
                   External follow-up tracking
                 </p>
                 <p className="text-xs text-amber-900 mb-3">
-                  This is a tracking record only. No message has been sent to the organization.
+                  This is a tracking record only; the app does not contact the organization.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <span className="block text-slate-400">Requesting unit</span>
                     <span className="font-semibold text-slate-800">
-                      {message.source_unit_name || 'Staff'}
+                      {routing?.units.find((unit) => unit.id === message.source_unit_id)?.name || message.source_unit_name || 'Staff'}
                       {message.source_work_location ? ` · ${message.source_work_location}` : ''}
                     </span>
                   </div>

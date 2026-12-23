@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from 'axios'
 import { MockApiService } from './mockAdapter'
+import { GROUP_ENTITIES } from './operationsData'
 import {
   mapBackendAuditLog,
   mapBackendCategory,
@@ -44,17 +45,13 @@ import {
   DashboardOverviewStats,
   MessageStats,
 } from '@/types'
-import {
-  GroupEntity,
-  OperationalWorkItem,
-  PayrollPeriod,
-  StaffMeeting,
-  StaffTerminationRequest,
-} from '@/types/operations'
+import { LiveOperationStatus, LiveOperationWorkItem, LivePayrollPeriod, StaffMeeting, StaffTerminationRequest } from '@/types/operations'
+import { PayrollPeriod } from '@/types/operations'
 import {
   CandidateApplication,
   CreateCandidateApplicationPayload,
   RecruitmentData,
+  LiveRecruitmentOpening,
 } from '@/types/recruitment'
 import {
   PosDashboardData,
@@ -67,6 +64,8 @@ import {
   ApiResponse,
   MessageFilters,
   StaffFilters,
+  OrganizationDirectory,
+  StaffContactDetails,
   MonitoringFilters,
   MeMessageFilters,
   MeResponseFilters,
@@ -79,6 +78,7 @@ import {
   UpdateCategoryPayload,
   PublicContactPayload,
   InternalRequestPayload,
+  RequestRouting,
   ExternalRequestPayload,
   CreateMeetingPayload,
   MeetingCreateResult,
@@ -88,6 +88,7 @@ import {
   StaffTransferResult,
   CreateStaffPayload,
   UpdateStaffPayload,
+  WorkLocation,
   SendResponsePayload,
   CreateOperationalWorkItemPayload,
   UpdateOperationalWorkItemPayload,
@@ -280,6 +281,45 @@ async function getBackendMessage(messageId: string) {
 
 // Unified API Service
 export const api = {
+  organization: {
+    list: async (): Promise<OrganizationDirectory> => {
+      if (USE_MOCK_API) {
+        return {
+          companies: GROUP_ENTITIES.filter((entity) => entity.type !== 'operating_unit').map((entity) => ({
+            id: entity.id, name: entity.name, is_active: entity.status === 'active',
+          })),
+          units: [
+            { id: 'gue-group-head-office', name: 'Head Office', company_id: 'gue-group', is_active: true },
+            { id: 'guemoni-gboko', name: 'Guemoni Gboko', company_id: 'guemoni', is_active: true },
+            { id: 'guemoni-asukuna', name: 'Guemoni Asukuna', company_id: 'guemoni', is_active: true },
+            { id: 'guemoni-federal-poly', name: 'Guemoni Federal Poly', company_id: 'guemoni', is_active: true },
+            { id: 'gue-farming-yaikyo', name: 'Guefarms Yaikyo', company_id: 'gue-farming', is_active: true },
+            { id: 'gue-farming-wannue', name: 'Guefarms Wannue', company_id: 'gue-farming', is_active: true },
+            { id: 'gue-industrial-wannue', name: 'GUE Industries Wannue', company_id: 'gue-industrial', is_active: true },
+            { id: 'gue-cyber-cybeface-makurdi', name: 'Cybeface Makurdi', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-wannue', name: 'Cyber Cafe Wannue', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-federal-poly', name: 'Cyber Cafe Federal Poly', company_id: 'gue-cyber', is_active: true },
+            { id: 'gue-cyber-cafe-gboko', name: 'Cyber Cafe Gboko', company_id: 'gue-cyber', is_active: true },
+            ...GROUP_ENTITIES.flatMap((entity) =>
+            entity.type === 'operating_unit' && entity.parentId
+              ? [{ id: entity.id, name: entity.name, company_id: entity.parentId, is_active: entity.status !== 'in_development' }]
+              : []
+            ),
+          ],
+          locations: MockApiService.getWorkLocations(),
+        }
+      }
+      const res = await apiClient.get('/organization')
+      const directory = res.data.data as OrganizationDirectory
+      if (!Array.isArray(directory.locations)) throw new Error('The server does not provide the work location directory')
+      return directory
+    },
+    createLocation: async (name: string): Promise<WorkLocation> => {
+      if (USE_MOCK_API) return MockApiService.createWorkLocation(name)
+      const res = await apiClient.post('/work-locations', { name })
+      return res.data.data as WorkLocation
+    },
+  },
   auth: {
     login: async (email: string, password: string) => {
       const res = await apiClient.post('/auth/login', { email, password })
@@ -290,6 +330,28 @@ export const api = {
     me: async (): Promise<User> => {
       const res = await apiClient.get('/auth/me')
       return mapBackendUser(res.data.data as BackendUser)
+    },
+    updateProfile: async (user: User, payload: { name: string; phone: string | null }): Promise<User> => {
+      if (USE_MOCK_API) return MockApiService.updateOwnProfile(user, payload)
+      const res = await apiClient.patch('/auth/me', payload)
+      return mapBackendUser(res.data.data as BackendUser)
+    },
+    getPayrollBankDetails: async (): Promise<{
+      bank_name: string
+      account_holder: string
+      account_last_four: string
+    } | null> => {
+      const res = await apiClient.get('/auth/me/payroll-bank-details')
+      return res.data.data
+    },
+    updatePayrollBankDetails: async (payload: {
+      bank_name: string
+      account_holder: string
+      account_number: string
+      password: string
+    }): Promise<{ bank_name: string; account_holder: string; account_last_four: string }> => {
+      const res = await apiClient.put('/auth/me/payroll-bank-details', payload)
+      return res.data.data
     },
     logout: async () => {
       try {
@@ -313,11 +375,20 @@ export const api = {
 
   // --- Messages ---
   messages: {
+    requestRouting: async (): Promise<RequestRouting> => {
+      const response = await apiClient.get('/messages/request-routing')
+      return response.data.data
+    },
+    requestCategories: async (): Promise<Category[]> => {
+      const response = await apiClient.get('/messages/request-categories')
+      return (response.data.data as BackendCategory[]).map(mapBackendCategory)
+    },
     list: async (filters?: MessageFilters, viewer?: User): Promise<ApiResponse<Message[]>> => {
       if (USE_MOCK_API) return MockApiService.getMessages(filters, viewer)
       const { source_type, assigned_to, ...rest } = filters ?? {}
       const params = cleanBackendParams({
         ...rest,
+        source_type,
         assigned_to: assigned_to === 'all' || assigned_to === 'unassigned' ? undefined : assigned_to,
       }) as Record<string, unknown>
       delete params.viewer_id
@@ -378,7 +449,11 @@ export const api = {
           meta: { ...(res.data.meta || {}), total: data.length },
         }
       }
-      return { data, meta: res.data.meta }
+      const meta = res.data.meta
+      return {
+        data,
+        meta: meta ? { ...meta, totalPages: Math.ceil(meta.total / meta.limit) } : undefined,
+      }
     },
     get: async (id: string, viewer?: User) => {
       if (USE_MOCK_API) return MockApiService.getMessage(id, viewer)
@@ -494,110 +569,73 @@ export const api = {
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createInternalRequest(payload, requester)
-      const res = await apiClient.post('/messages/internal-requests', {
-        category_id: payload.category_id,
-        target_unit_id: payload.target_unit_id,
-        assignee_id: payload.assignee_id,
-        subject: payload.subject,
-        message: payload.message,
-      })
-      const data = res.data.data as { message_id?: string; id?: string; status?: string }
-      return { message_id: data.message_id || data.id || '', status: data.status || 'created' }
+      const response = await apiClient.post('/messages/internal-requests', payload)
+      return response.data.data
     },
     createExternalRequest: async (
       payload: ExternalRequestPayload,
       requester: User
     ): Promise<{ message_id: string; status: string }> => {
       if (USE_MOCK_API) return MockApiService.createExternalRequest(payload, requester)
-      const res = await apiClient.post('/messages/external-requests', {
-        category_id: payload.category_id,
-        organization_name: payload.organization_name,
-        contact_name: payload.contact_name,
-        contact_email: payload.contact_email,
-        subject: payload.subject,
-        message: payload.message,
-      })
-      const data = res.data.data as { message_id?: string; id?: string; status?: string }
-      return { message_id: data.message_id || data.id || '', status: data.status || 'created' }
+      const response = await apiClient.post('/messages/external-requests', payload)
+      return response.data.data
     },
   },
 
-  me: {
-    dashboard: async (viewer: User) => {
-      if (USE_MOCK_API) return MockApiService.getStaffDashboard(viewer.id)
-      const [dashboardRes, messagesRes, responsesRes, references] = await Promise.all([
-        apiClient.get('/me/dashboard'),
-        apiClient.get('/me/messages', { params: { limit: 50 } }),
-        apiClient.get('/me/responses', { params: { limit: 20 } }),
-        getBackendReferences(viewer),
-      ])
-      const dashboard = mapBackendMeDashboard(dashboardRes.data.data as BackendMeDashboard)
-      return {
-        ...dashboard,
-        messages: (messagesRes.data.data as BackendMessage[]).map((message) =>
-          mapBackendMessage(message, references)
-        ),
-        responses: (responsesRes.data.data as BackendMessageResponse[]).map((response) =>
-          mapBackendResponse(response, references)
-        ),
+  operations: {
+    list: async (): Promise<LiveOperationWorkItem[]> => {
+      const items: LiveOperationWorkItem[] = []
+      const seen = new Set<string>()
+      for (let page = 1; ; page += 1) {
+        const response = await apiClient.get('/operations/work-items', { params: { page, limit: 100 } })
+        const { data, meta } = response.data
+        if (!Array.isArray(data) || !Number.isInteger(meta?.total) || meta.total < 0) {
+          throw new Error('The server returned an invalid operations list')
+        }
+        for (const item of data as LiveOperationWorkItem[]) {
+          if (typeof item.id !== 'string' || seen.has(item.id)) {
+            throw new Error('Operations changed while loading; try again')
+          }
+          seen.add(item.id)
+          items.push(item)
+        }
+        if (items.length >= meta.total) return items
+        if (!data.length) throw new Error('Operations pagination returned an incomplete result')
       }
     },
-    messages: async (
-      viewer: User,
-      filters?: MeMessageFilters
-    ): Promise<ApiResponse<Message[]>> => {
-      if (USE_MOCK_API) {
-        return MockApiService.getMessages(
-          {
-            ...(filters ?? {}),
-            status: filters?.status === 'all' ? undefined : filters?.status,
-            assigned_to: viewer.id,
-          },
-          viewer
-        )
-      }
-      const [res, references] = await Promise.all([
-        apiClient.get('/me/messages', { params: cleanBackendParams({ ...(filters ?? {}) }) }),
-        getBackendReferences(viewer),
-      ])
-      return {
-        data: (res.data.data as BackendMessage[]).map((message) =>
-          mapBackendMessage(message, references)
-        ),
-        meta: res.data.meta,
-      }
+    create: async (payload: {
+      entity_id: string
+      title: string
+      workstream: string
+      description: string
+      due_at: string | null
+    }): Promise<LiveOperationWorkItem> => {
+      const response = await apiClient.post('/operations/work-items', payload)
+      return response.data.data
     },
-    responses: async (
-      viewer: User,
-      filters?: MeResponseFilters
-    ): Promise<ApiResponse<MessageResponse[]>> => {
-      if (USE_MOCK_API) {
-        return MockApiService.getMonitoringResponses({ staff_id: viewer.id, ...(filters ?? {}) })
-      }
-      const [res, references] = await Promise.all([
-        apiClient.get('/me/responses', { params: cleanBackendParams({ ...(filters ?? {}) }) }),
-        getBackendReferences(viewer),
-      ])
-      return {
-        data: (res.data.data as BackendMessageResponse[]).map((response) =>
-          mapBackendResponse(response, references)
-        ),
-        meta: res.data.meta,
-      }
-    },
-    performance: async (viewer: User): Promise<StaffPerformanceSummary | undefined> => {
-      return api.staff.getPerformance(viewer)
+    updateStatus: async (
+      id: string,
+      status: LiveOperationStatus,
+      expectedStatus: LiveOperationStatus
+    ): Promise<LiveOperationWorkItem> => {
+      const response = await apiClient.patch(`/operations/work-items/${id}`, {
+        status,
+        expected_status: expectedStatus,
+      })
+      return response.data.data
     },
   },
 
   meetings: {
     list: async (viewer: User): Promise<StaffMeeting[]> => {
       if (USE_MOCK_API) return MockApiService.getMeetings(viewer)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const response = await apiClient.get('/meetings')
+      return response.data.data
     },
     create: async (payload: CreateMeetingPayload, organizer: User): Promise<MeetingCreateResult> => {
       if (USE_MOCK_API) return MockApiService.createMeeting(payload, organizer)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const response = await apiClient.post('/meetings', payload)
+      return response.data.data
     },
     respond: async (
       meetingId: string,
@@ -605,11 +643,32 @@ export const api = {
       actor: User
     ): Promise<StaffMeeting> => {
       if (USE_MOCK_API) return MockApiService.respondToMeeting(meetingId, response, actor)
-      throw new Error('Meetings are not part of the HR Contact Hub API')
+      const result = await apiClient.post(`/meetings/${meetingId}/response`, { response })
+      return result.data.data
     },
   },
 
   payroll: {
+    listPeriods: async (): Promise<LivePayrollPeriod[]> => {
+      const response = await apiClient.get('/payroll/periods')
+      return response.data.data
+    },
+    createPeriod: async (period: string): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.post('/payroll/periods', { period })
+      return response.data.data
+    },
+    updateLine: async (
+      periodId: string,
+      lineId: string,
+      values: { basic_salary?: number; deduction?: number; backlog?: number; allowance?: number }
+    ): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.patch(`/payroll/periods/${periodId}/lines/${lineId}`, values)
+      return response.data.data
+    },
+    approvePeriod: async (periodId: string): Promise<LivePayrollPeriod> => {
+      const response = await apiClient.post(`/payroll/periods/${periodId}/group-approval`)
+      return response.data.data
+    },
     approveGroup: async (period: PayrollPeriod, actor: User): Promise<PayrollPeriod> => {
       if (USE_MOCK_API) return MockApiService.approveGroupPayroll(period, actor)
       throw new Error('Payroll approval is not part of the HR Contact Hub API')
@@ -652,6 +711,24 @@ export const api = {
   },
 
   recruitment: {
+    listOpenings: async (): Promise<LiveRecruitmentOpening[]> => {
+      const response = await apiClient.get('/recruitment/openings')
+      return response.data.data
+    },
+    createOpening: async (payload: {
+      title: string; department: string; company_id: string
+    }): Promise<LiveRecruitmentOpening> => {
+      const response = await apiClient.post('/recruitment/openings', payload)
+      return response.data.data
+    },
+    updateOpeningStatus: async (
+      id: string, status: LiveRecruitmentOpening['status'], expectedStatus: LiveRecruitmentOpening['status']
+    ): Promise<LiveRecruitmentOpening> => {
+      const response = await apiClient.patch(`/recruitment/openings/${id}/status`, {
+        status, expected_status: expectedStatus,
+      })
+      return response.data.data
+    },
     list: async (actor: User): Promise<RecruitmentData> => {
       if (USE_MOCK_API) return MockApiService.getRecruitmentData(actor)
       const res = await apiClient.get('/recruitment')
@@ -783,9 +860,35 @@ export const api = {
 
   // --- Staff Management & Responder Dashboard ---
   staff: {
+    getContactDetails: async (id: string): Promise<StaffContactDetails | null> => {
+      if (USE_MOCK_API) throw new Error('Contact details are only available in backend mode')
+      const res = await apiClient.get(`/staff/${id}/contact-details`)
+      return res.data.data as StaffContactDetails | null
+    },
+    updateContactDetails: async (id: string, details: StaffContactDetails): Promise<void> => {
+      if (USE_MOCK_API) throw new Error('Contact details are only available in backend mode')
+      await apiClient.patch(`/staff/${id}/contact-details`, details)
+    },
     list: async (filters?: StaffFilters): Promise<User[]> => {
       if (USE_MOCK_API) return MockApiService.getStaff(filters)
-      const res = await apiClient.get('/staff', { params: cleanBackendParams({ ...(filters ?? {}) }) })
+      const { all_pages, ...params } = filters ?? {}
+      if (all_pages || params.include_hr || params.include_admins) {
+        const users: BackendUser[] = []
+        let page = 1
+        let total: number
+        do {
+          const res = await apiClient.get('/staff', { params: cleanBackendParams({ ...params, page, limit: 100 }) })
+          const batch = res.data.data as BackendUser[]
+          if (!batch.length && users.length < res.data.meta.total) {
+            throw new Error('Staff directory pagination returned an incomplete result')
+          }
+          users.push(...batch)
+          total = res.data.meta.total
+          page += 1
+        } while (users.length < total)
+        return users.map(mapBackendUser)
+      }
+      const res = await apiClient.get('/staff', { params: cleanBackendParams(params) })
       return (res.data.data as BackendUser[]).map(mapBackendUser)
     },
     get: async (id: string): Promise<User> => {
@@ -814,6 +917,13 @@ export const api = {
         employment_type: payload.employment_type,
         manager_id: payload.manager_id,
         category_ids: payload.category_ids,
+        job_title: payload.job_title || null,
+        company_id: payload.company_id || null,
+        unit_id: payload.unit_id || null,
+        work_location: payload.work_location || null,
+        date_of_birth: payload.date_of_birth || null,
+        hire_date: payload.hire_date || null,
+        additional_roles: payload.additional_roles ?? [],
       })
       const created = res.data.data as Partial<BackendUser> & { id: string }
       return mapBackendUser({
@@ -823,6 +933,13 @@ export const api = {
         role: created.role || 'staff',
         department: created.department ?? payload.department,
         phone: created.phone ?? payload.phone,
+        job_title: created.job_title ?? payload.job_title,
+        company_id: created.company_id ?? payload.company_id,
+        unit_id: created.unit_id ?? payload.unit_id,
+        work_location: created.work_location ?? payload.work_location,
+        date_of_birth: created.date_of_birth ?? payload.date_of_birth,
+        hire_date: created.hire_date ?? payload.hire_date,
+        additional_roles: created.additional_roles ?? payload.additional_roles,
         is_active: created.is_active ?? true,
         category_ids: created.category_ids ?? payload.category_ids,
         job_title: created.job_title ?? payload.job_title,
@@ -839,23 +956,13 @@ export const api = {
     update: async (id: string, payload: UpdateStaffPayload, actor?: User): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.updateStaff(id, payload, actor)
       const body: Record<string, unknown> = {}
-      ;([
-        'name',
-        'email',
-        'phone',
-        'department',
-        'job_title',
-        'company_id',
-        'unit_id',
-        'work_location',
-        'date_of_birth',
-        'hire_date',
-        'employment_type',
-        'manager_id',
-        'category_ids',
-      ] as const).forEach((key) => {
+      ;(['name', 'email', 'phone', 'department', 'category_ids', 'additional_roles'] as const).forEach((key) => {
         if (payload[key] !== undefined) body[key] = payload[key]
       })
+      ;(['job_title', 'company_id', 'unit_id', 'work_location', 'date_of_birth', 'hire_date'] as const).forEach((key) => {
+        if (payload[key] !== undefined) body[key] = payload[key] || null
+      })
+      if (payload.role !== undefined) throw new Error('Access role changes are not supported in the staff directory')
       if (Object.keys(body).length > 0) {
         await apiClient.patch(`/staff/${id}`, body)
       }
@@ -871,38 +978,35 @@ export const api = {
       actor: User
     ): Promise<StaffTransferResult> => {
       if (USE_MOCK_API) return MockApiService.transferStaff(id, payload, actor)
-      const res = await apiClient.post(`/staff/${id}/transfer`, payload)
-      const data = res.data.data as {
-        staff?: { id?: string }
-        email_status?: StaffTransferResult['email_status']
-        letter_text?: string
-      }
-      const detail = await apiClient.get(`/staff/${id}`)
-      return {
-        staff: mapBackendUser(detail.data.data as BackendUser),
-        email_status: data.email_status ?? 'queued',
-        letter_text: data.letter_text ?? '',
-      }
+      const response = await apiClient.post(`/staff/${id}/transfer`, payload)
+      return { ...response.data.data, staff: mapBackendUser(response.data.data.staff as BackendUser) }
     },
     requestTermination: async (id: string, reason: string, actor: User) => {
       if (USE_MOCK_API) return MockApiService.requestStaffTermination(id, reason, actor)
-      const res = await apiClient.post(`/staff/${id}/termination-requests`, { reason })
-      const data = res.data.data as BackendTerminationRequest
-      const staffDirectory = (await safeBackendCall(api.staff.list())) ?? []
-      return mapBackendTerminationRequest(
-        { ...data, staff_id: data.staff_id || id, reason: data.reason || reason },
-        staffDirectory
-      )
+      const response = await apiClient.post(`/staff/${id}/termination-requests`, { reason })
+      return response.data.data
     },
     listTerminationRequests: async (viewer: User): Promise<StaffTerminationRequest[]> => {
       if (USE_MOCK_API) return MockApiService.getTerminationRequests(viewer)
-      const [res, staffDirectory] = await Promise.all([
-        apiClient.get('/staff/termination-requests', { params: { page: 1, limit: 100 } }),
-        safeBackendCall(api.staff.list()),
-      ])
-      return (res.data.data as BackendTerminationRequest[]).map((item) =>
-        mapBackendTerminationRequest(item, staffDirectory ?? [])
-      )
+      const response = await apiClient.get('/staff/termination-requests')
+      return (response.data.data as unknown[]).map((item) => {
+        const raw = item as Record<string, unknown>
+        const status = raw.status as string
+        return {
+          id: String(raw.id),
+          staff_id: String(raw.staff_id),
+          staff_name: String(raw.staff_id),
+          company_id: '',
+          reason: String(raw.reason ?? ''),
+          status: status === 'pending' ? 'pending_hr' : status === 'approved' ? 'approved' : 'rejected',
+          requested_by: String(raw.requested_by ?? ''),
+          requester_name: String(raw.requested_by ?? ''),
+          approvals: [],
+          created_at: String(raw.requested_at ?? raw.created_at ?? new Date().toISOString()),
+          updated_at: String(raw.decided_at ?? raw.updated_at ?? raw.requested_at ?? new Date().toISOString()),
+          completed_at: raw.decided_at ? String(raw.decided_at) : undefined,
+        } as StaffTerminationRequest
+      })
     },
     decideTermination: async (
       id: string,
@@ -910,13 +1014,21 @@ export const api = {
       actor: User
     ): Promise<StaffTerminationRequest> => {
       if (USE_MOCK_API) return MockApiService.decideStaffTermination(id, decision, actor)
-      const res = await apiClient.post(`/staff/termination-requests/${id}/decision`, {
-        decision: decision.decision,
-        note: decision.note,
-      })
-      const data = res.data.data as BackendTerminationRequest
-      const staffDirectory = (await safeBackendCall(api.staff.list())) ?? []
-      return mapBackendTerminationRequest(data, staffDirectory)
+      const response = await apiClient.post(`/staff/termination-requests/${id}/decision`, decision)
+      const raw = response.data.data as Record<string, unknown>
+      return {
+        id: String(raw.id),
+        staff_id: String(raw.staff_id),
+        staff_name: String(raw.staff_id),
+        company_id: '',
+        reason: '',
+        status: raw.status === 'approved' ? 'approved' : 'rejected',
+        requested_by: '',
+        requester_name: '',
+        approvals: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as StaffTerminationRequest
     },
     promote: async (
       id: string,
@@ -924,9 +1036,8 @@ export const api = {
       actor: User
     ): Promise<User> => {
       if (USE_MOCK_API) return MockApiService.promoteStaff(id, payload, actor)
-      await apiClient.post(`/staff/${id}/promote`, payload)
-      const detail = await apiClient.get(`/staff/${id}`)
-      return mapBackendUser(detail.data.data as BackendUser)
+      const response = await apiClient.post(`/staff/${id}/promote`, payload)
+      return mapBackendUser(response.data.data.staff as BackendUser)
     },
     getDashboard: async (staffId: string) => {
       if (USE_MOCK_API) return MockApiService.getStaffDashboard(staffId)
@@ -1103,9 +1214,8 @@ export const api = {
       const res = await apiClient.post('/categories', {
         name: payload.name,
         default_assignee_id: payload.default_assignee_id || null,
-        description: payload.description,
-        audience: toBackendCategoryAudience(payload.audience),
-        keywords: payload.keywords,
+        description: payload.description ?? null,
+        audience: payload.audience === 'both' ? 'all' : payload.audience,
       })
       const created = res.data.data as BackendCategory
       const staff = await safeBackendCall(api.staff.list())
@@ -1121,6 +1231,8 @@ export const api = {
       if (payload.keywords !== undefined) body.keywords = payload.keywords
       if (payload.is_active !== undefined) body.is_active = payload.is_active
       if (payload.default_assignee_id !== undefined) body.default_assignee_id = payload.default_assignee_id
+      if (payload.description !== undefined) body.description = payload.description
+      if (payload.audience !== undefined) body.audience = payload.audience === 'both' ? 'all' : payload.audience
       const res = await apiClient.patch(`/categories/${id}`, body)
       const updated = res.data.data as BackendCategory
       const staff = await safeBackendCall(api.staff.list())
@@ -1136,7 +1248,11 @@ export const api = {
 
   // --- Super Admin Users ---
   users: {
-    list: async (filters?: UserFilters): Promise<User[]> => {
+    changeRole: async (id: string, role: 'staff' | 'hr' | 'super_admin', expectedRole: 'staff' | 'hr' | 'super_admin'): Promise<void> => {
+      if (USE_MOCK_API) throw new Error('Backend access roles are only available in backend mode')
+      await apiClient.patch(`/users/${id}/role`, { role, expected_role: expectedRole })
+    },
+    list: async (filters?: { role?: string; page?: number; limit?: number }): Promise<User[]> => {
       if (USE_MOCK_API) return MockApiService.getUsers()
       const res = await apiClient.get('/users', { params: cleanBackendParams({ ...(filters ?? {}) }) })
       return (res.data.data as BackendUser[]).map(mapBackendUser)

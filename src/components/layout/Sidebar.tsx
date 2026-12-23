@@ -15,7 +15,6 @@ import {
   ChevronRight,
   LogOut,
   Send,
-  Building2,
   SlidersHorizontal,
   Briefcase,
   Wallet,
@@ -41,10 +40,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
   const { currentUser, role, logout, isBackendMode } = useAuth()
   const { unreadCount } = useNotifications()
   const navigate = useNavigate()
-  const canAccessPayroll = !isBackendMode && hasPermission(currentUser, 'view_payroll')
+  const canAccessPayroll = hasPermission(currentUser, 'view_payroll')
   const canAccessStaff = hasPermission(currentUser, 'view_staff')
-  const canAccessOperations =
-    (!isBackendMode || OPERATIONS_BACKEND_ENABLED) && hasPermission(currentUser, 'view_operations')
+  const canAccessOperations = hasPermission(currentUser, 'view_operations')
   const canAccessMonitoring = hasPermission(currentUser, 'view_monitoring')
   const { data: posDashboard } = useQuery({
     queryKey: ['pos-dashboard', currentUser.id],
@@ -70,21 +68,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
   })
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-slate-200/80 flex flex-col justify-between h-screen sticky top-0 z-40 select-none">
+    <aside aria-label="Main sidebar" tabIndex={0} className="w-64 shrink-0 bg-white border-r border-gue-cream flex flex-col justify-between h-screen sticky top-0 z-40 select-none overflow-y-auto overscroll-contain">
       {/* Top Branding & Search */}
       <div className="p-5 pb-2">
         {/* Logo */}
-        <div className="flex items-center gap-3 px-1 mb-6">
-          <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-600/20">
-            <Building2 className="h-5 w-5" />
-          </div>
+        <div className="flex items-center gap-2 px-1 mb-6">
+          <img src="/gue-logo.png" alt="" className="h-11 w-14 shrink-0 object-contain" />
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-xl tracking-tight text-slate-900">GUE</span>
-              <span className="font-bold text-xl text-emerald-600">Group</span>
+              <span className="font-extrabold text-xl tracking-tight text-gue-navy">GUE</span>
+              <span className="font-bold text-xl text-gue-red">Group</span>
             </div>
-            <p className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
-              Contact Hub & Group Ops
+            <p className="text-[9px] uppercase font-semibold tracking-wide text-slate-400 whitespace-nowrap">
+              Operations Hub
             </p>
           </div>
         </div>
@@ -96,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
             type="text"
             placeholder="Search hub..."
             onClick={() => navigate('/inbox')}
-            className="w-full bg-slate-50 border border-slate-200/80 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white transition-all cursor-pointer"
+            className="w-full bg-slate-50 border border-slate-200/80 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-gue-red focus:bg-white transition-all cursor-pointer"
             readOnly
           />
           <span className="absolute right-2.5 top-2.5 text-[10px] font-mono text-slate-400 bg-slate-200/60 px-1.5 py-0.5 rounded">
@@ -198,7 +194,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
             )}
           </NavLink>
 
-          {!isBackendMode && (
             <NavLink
               to="/meetings"
               className={({ isActive }) =>
@@ -217,7 +212,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
                 </div>
               )}
             </NavLink>
-          )}
 
           {canAccessOperations && (
               <NavLink
@@ -350,7 +344,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
               </NavLink>
           )}
 
-          {!isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+          {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
             <NavLink
               to="/recruitment"
               className={({ isActive }) =>
@@ -473,7 +467,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
           <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
             Company Portals
           </p>
-          <div className="space-y-1 max-h-40 overflow-y-auto">
+          <div className="space-y-1">
             {websites?.map((website) => (
               <button
                 key={website.id}
@@ -521,17 +515,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
 
         {/* User Card Pill */}
         <div className="flex items-center justify-between p-2 rounded-2xl bg-slate-50 border border-slate-200/80">
-          <div className="flex items-center gap-2.5 overflow-hidden">
+          <NavLink to="/profile" aria-label="My profile" className="flex min-w-0 items-center gap-2.5 overflow-hidden rounded-lg hover:bg-slate-100">
             <Avatar src={currentUser.avatar} fallback={currentUser.name} size="sm" />
             <div className="overflow-hidden">
               <p className="text-xs font-bold text-slate-900 truncate leading-none">
                 {currentUser.name}
               </p>
-              <p className="text-[10px] font-semibold text-emerald-700 capitalize mt-0.5">
-                {currentUser.role.replace('_', ' ')}
-              </p>
+              {!isBackendMode && (
+                <p className="text-[10px] font-semibold text-emerald-700 capitalize mt-0.5">
+                  {currentUser.role.replace('_', ' ')}
+                </p>
+              )}
+              <p className="text-[10px] text-slate-500 mt-0.5">My profile</p>
             </div>
-          </div>
+          </NavLink>
           <button
             onClick={logout}
             title="Reset / Logout"

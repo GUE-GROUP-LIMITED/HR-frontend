@@ -104,7 +104,8 @@ export function hasScopedPermission(
 }
 
 export function canViewStaffMember(viewer: User, staff: User): boolean {
-  if (staff.role === 'super_admin' && viewer.role !== 'super_admin') return false
+  if (viewer.role === 'super_admin') return true
+  if (staff.role === 'super_admin') return false
   if (!staff.company_id) return hasPermission(viewer, 'view_staff') && getAccessScopes(viewer).length === 0
   return hasScopedPermission(
     viewer,
@@ -124,6 +125,44 @@ const staffManagementRoles: UserRole[] = [
   'branch_manager',
   'unit_head',
 ]
+
+// Global roles have global-only workflows and cannot safely be assigned with a branch scope.
+export const ASSIGNABLE_SCOPED_ROLES: UserRole[] = [
+  'staff',
+  'assistant_manager',
+  'branch_manager',
+  'unit_head',
+  'company_manager',
+  'subsidiary_head',
+  'operations_manager',
+]
+
+export function canAssignScopedRole(viewer: User, staff: User, role: UserRole): boolean {
+  return viewer.is_active &&
+    staff.is_active &&
+    canManageStaffMember(viewer, staff) &&
+    ASSIGNABLE_SCOPED_ROLES.includes(role) &&
+    USER_ROLE_RANK[staff.role] < USER_ROLE_RANK[viewer.role] &&
+    USER_ROLE_RANK[role] < USER_ROLE_RANK[viewer.role] &&
+    Boolean(staff.company_id && staff.unit_id && staff.work_location)
+}
+
+export function scopedRoleAssignment(staff: User, role: UserRole): Pick<User, 'role' | 'permissions' | 'access_scopes'> {
+  if (!staff.company_id || !staff.unit_id || !staff.work_location) {
+    throw new Error('A company, unit and work location are required to assign a scoped access role')
+  }
+  const permissions = [...(rolePermissions[role] ?? [])]
+  return {
+    role,
+    permissions,
+    access_scopes: [{
+      companyId: staff.company_id,
+      unitId: staff.unit_id,
+      workLocations: [staff.work_location],
+      permissions,
+    }],
+  }
+}
 
 export function canManageStaffMember(viewer: User, staff: User): boolean {
   if (viewer.id === staff.id) return false

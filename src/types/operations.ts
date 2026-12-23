@@ -38,6 +38,24 @@ export interface OperationalWorkItem {
   updated_at?: string
 }
 
+export type LiveOperationStatus =
+  | 'open'
+  | 'in_progress'
+  | 'needs_review'
+  | 'blocked'
+  | 'completed'
+  | 'cancelled'
+
+export interface LiveOperationWorkItem {
+  id: string
+  entity_id: string
+  title: string
+  workstream: string | null
+  description: string | null
+  status: LiveOperationStatus
+  due_at: string | null
+}
+
 export type MeetingAudience = 'scoped_team' | 'company_managers_hq' | 'group_wide'
 export type MeetingInviteStatus = 'invited' | 'pending_response' | 'accepted' | 'declined'
 
@@ -56,16 +74,16 @@ export interface StaffMeeting {
   description: string
   starts_at: string
   ends_at: string
-  location?: string
+  location?: string | null
   organizer_id: string
   organizer_name: string
   organizer_role: UserRole
   source_company_id: string
-  source_unit_id?: string
-  source_work_location?: string
+  source_unit_id?: string | null
+  source_work_location?: string | null
   audience: MeetingAudience
   include_branch_managers: boolean
-  higher_invite_reason?: string
+  higher_invite_reason?: string | null
   invitees: MeetingInvitee[]
   created_at: string
 }
@@ -173,4 +191,33 @@ export interface PayrollPeriod {
     recipientCount: number
     sentAt: string
   }
+}
+
+export interface LivePayrollLine {
+  id: string
+  staff_id: string
+  staff_name: string
+  company_id: string | null
+  unit_id: string | null
+  work_location: string | null
+  department: string | null
+  job_title: string | null
+  qualification: string | null
+  basic_salary: number
+  deduction: number
+  backlog: number
+  allowance: number
+  net_salary: number
+  bank_name: string | null
+  account_last_four: string | null
+}
+
+export interface LivePayrollPeriod {
+  id: string
+  period: string
+  status: 'draft' | 'group_approved'
+  created_at: string
+  group_approved_at: string | null
+  approved_by: string | null
+  lines: LivePayrollLine[]
 }

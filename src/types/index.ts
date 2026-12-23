@@ -81,7 +81,7 @@ export interface Website {
   created_at: string
 }
 
-export type CategoryAudience = 'public' | 'internal' | 'external' | 'all' | 'both'
+export type CategoryAudience = 'public' | 'internal' | 'external' | 'both'
 
 export interface Category {
   id: string

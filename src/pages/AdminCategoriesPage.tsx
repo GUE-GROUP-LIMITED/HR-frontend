@@ -199,43 +199,32 @@ export const AdminCategoriesPage: React.FC = () => {
           </div>
 
           <>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Description
-              </label>
-              <Input
-                placeholder="Journalists, interview requests, and brand assets"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Description
+                </label>
+                <Input
+                  placeholder="Journalists, interview requests, and brand assets"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Available to
-              </label>
-              <select
-                value={audience}
-                onChange={(e) => setAudience(e.target.value as CategoryAudience)}
-                className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
-              >
-                <option value="both">Public contacts and internal staff</option>
-                <option value="public">Public contacts only</option>
-                <option value="internal">Internal staff only</option>
-                <option value="external">External organization requests only</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Keywords (optional)
-              </label>
-              <Input
-                placeholder="press, media, interview"
-                value={keywords}
-                onChange={(e) => setKeywords(e.target.value)}
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Available to
+                </label>
+                <select
+                  value={audience}
+                  onChange={(e) => setAudience(e.target.value as CategoryAudience)}
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="both">All request types</option>
+                  <option value="public">Public contacts only</option>
+                  <option value="internal">Internal staff only</option>
+                  <option value="external">External follow-up only</option>
+                </select>
+              </div>
           </>
 
           <div>
@@ -256,6 +245,7 @@ export const AdminCategoriesPage: React.FC = () => {
             </select>
           </div>
 
+          {createMutation.isError && <p role="alert" className="text-xs text-rose-700">Unable to create the category. Check the details and try again.</p>}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <Button type="button" variant="ghost" onClick={() => setAddModalOpen(false)}>
               Cancel

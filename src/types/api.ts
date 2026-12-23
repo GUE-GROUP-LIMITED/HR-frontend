@@ -37,19 +37,34 @@ export interface StaffFilters {
   department?: string
   category_id?: string
   is_active?: boolean
-  page?: number
-  limit?: number
+  include_hr?: boolean
+  include_admins?: boolean
+  all_pages?: boolean
 }
 
-export interface MeMessageFilters {
-  status?: MessageStatus | 'all'
-  page?: number
-  limit?: number
+export interface OrganizationDirectory {
+  companies: { id: string; name: string; is_active: boolean }[]
+  units: { id: string; name: string; company_id: string; is_active: boolean }[]
+  locations: WorkLocation[]
 }
 
-export interface MeResponseFilters {
-  page?: number
-  limit?: number
+export interface WorkLocation {
+  id: string
+  name: string
+  is_active: boolean
+}
+
+export interface StaffContactDetails {
+  personal_email?: string | null
+  response_email?: string | null
+  contact_phone?: string | null
+  address?: string | null
+  next_of_kin_name?: string | null
+  next_of_kin_address?: string | null
+  next_of_kin_phone?: string | null
+  qualification?: string | null
+  employment_status?: string | null
+  nature_of_employment?: string | null
 }
 
 export interface MonitoringFilters {
@@ -79,6 +94,12 @@ export interface InternalRequestPayload {
   message: string
 }
 
+export interface RequestRouting {
+  companies: { id: string; name: string }[]
+  units: { id: string; name: string; company_id: string }[]
+  staff: { id: string; name: string; job_title: string | null; company_id: string; unit_id: string | null }[]
+}
+
 export interface ExternalRequestPayload {
   category_id: string
   organization_name: string
@@ -99,8 +120,7 @@ export interface CreateStaffPayload {
   work_location?: string
   date_of_birth?: string
   hire_date?: string
-  employment_type?: string
-  manager_id?: string
+  additional_roles?: string[]
   category_ids: string[]
 }
 
@@ -118,6 +138,8 @@ export interface UpdateStaffPayload {
   employment_type?: string
   manager_id?: string
   category_ids?: string[]
+  additional_roles?: string[]
+  role?: User['role']
   is_active?: boolean
 }
 
@@ -129,6 +151,11 @@ export interface StaffTransferPayload {
   job_title?: string
   effective_date: string
   reason: string
+  expected_assignment?: {
+    company_id: string | null
+    unit_id: string | null
+    work_location: string | null
+  }
 }
 
 export interface StaffTerminationDecision {

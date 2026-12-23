@@ -8,10 +8,16 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+        sans: ['"DM Sans"', 'Inter', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],
       },
       colors: {
+        gue: {
+          navy: '#071B3A',
+          red: '#A3171D',
+          paper: '#F7F3E8',
+          cream: '#E9E2D5',
+        },
         brand: {
           50: '#ECFDF5',
           100: '#D1FAE5',

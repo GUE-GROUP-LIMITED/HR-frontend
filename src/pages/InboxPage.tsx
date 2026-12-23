@@ -33,7 +33,7 @@ import { MessageStatus, Message } from '@/types'
 import { getStatusConfig, timeAgo, formatDate } from '@/lib/utils'
 import { GROUP_ENTITIES } from '@/services/operationsData'
 
-const requestDestinations = GROUP_ENTITIES.filter((entity) => entity.type !== 'holding')
+const demoRequestDestinations = GROUP_ENTITIES.filter((entity) => entity.type !== 'holding')
 
 export const InboxPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -125,36 +125,53 @@ export const InboxPage: React.FC = () => {
     queryFn: () => api.categories.list(),
   })
 
+  const requestCategories = useQuery({
+    queryKey: ['request-categories'],
+    queryFn: api.messages.requestCategories,
+    enabled: isBackendMode,
+  })
+
+  const routing = useQuery({
+    queryKey: ['request-routing'],
+    queryFn: api.messages.requestRouting,
+    enabled: isBackendMode,
+  })
+
   const { data: staffList } = useQuery({
     queryKey: ['staff'],
     queryFn: () => api.staff.list({ is_active: true }),
   })
 
-  const internalCategories = (categories ?? []).filter(
+  const internalCategories = (isBackendMode ? requestCategories.data ?? [] : categories ?? []).filter(
     (category) => category.audience !== 'public' && category.audience !== 'external'
   )
-  const externalCategories = (categories ?? []).filter(
+  const externalCategories = (isBackendMode ? requestCategories.data ?? [] : categories ?? []).filter(
     (category) => category.audience !== 'public' && category.audience !== 'internal'
   )
-  const requestingUnit =
+  const requestDestinations = isBackendMode
+    ? [
+      ...(routing.data?.companies ?? []).map((company) => ({ id: `company:${company.id}`, name: company.name })),
+      ...(routing.data?.units ?? []).map((unit) => ({ id: `unit:${unit.id}`, name: unit.name })),
+    ]
+    : demoRequestDestinations
+  const requestingUnit = isBackendMode
+    ? requestDestinations.find((entity) => entity.id === `unit:${currentUser.unit_id}`)
+      ?? requestDestinations.find((entity) => entity.id === `company:${currentUser.company_id}`)
+    :
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.unit_id) ??
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.company_id)
-  const unitAssignees = (staffList ?? []).filter(
-    (staff) =>
-      staff.company_id === requestTargetUnitId ||
-      staff.unit_id === requestTargetUnitId ||
-      staff.access_scopes?.some(
-        (scope) =>
-          scope.companyId === requestTargetUnitId ||
-          scope.unitId === requestTargetUnitId ||
-          scope.companyId === '*'
+  const eligibleAssignees = (targetUnitId: string) => {
+    if (isBackendMode) {
+      const [kind, ...idParts] = targetUnitId.split(':')
+      const id = idParts.join(':')
+      const companyId = routing.data?.units.find((unit) => unit.id === id)?.company_id
+      return (routing.data?.staff ?? []).filter((staff) =>
+        kind === 'company'
+          ? staff.company_id === id
+          : kind === 'unit' && staff.unit_id === id && staff.company_id === companyId
       )
-  )
-  const internalAssignees =
-    isBackendMode && unitAssignees.length === 0 ? staffList ?? [] : unitAssignees
-  const getRequestDefaultAssignee = (targetUnitId: string, categoryId: string) => {
-    const category = internalCategories.find((item) => item.id === categoryId)
-    const eligibleAssignees = (staffList ?? []).filter(
+    }
+    return (staffList ?? []).filter(
       (staff) =>
         staff.company_id === targetUnitId ||
         staff.unit_id === targetUnitId ||
@@ -165,7 +182,11 @@ export const InboxPage: React.FC = () => {
             scope.companyId === '*'
         )
     )
-    return eligibleAssignees.find(
+  }
+  const internalAssignees = eligibleAssignees(requestTargetUnitId)
+  const getRequestDefaultAssignee = (targetUnitId: string, categoryId: string) => {
+    const category = internalCategories.find((item) => item.id === categoryId)
+    return eligibleAssignees(targetUnitId).find(
       (staff) => staff.id === category?.default_assignee_id
     )?.id ?? ''
   }
@@ -184,6 +205,13 @@ export const InboxPage: React.FC = () => {
       ),
     onSuccess: () => {
       setInternalRequestOpen(false)
+      setSelectedSource('internal')
+      setSelectedWebsite('all')
+      setSelectedStatus('all')
+      setSelectedCategory('all')
+      setSelectedAssignee('all')
+      setSearchQuery('')
+      setPage(1)
       setRequestSubject('')
       setRequestMessage('')
       queryClient.invalidateQueries({ queryKey: ['messages'] })
@@ -208,6 +236,13 @@ export const InboxPage: React.FC = () => {
       ),
     onSuccess: () => {
       setExternalRequestOpen(false)
+      setSelectedSource('external')
+      setSelectedWebsite('all')
+      setSelectedStatus('all')
+      setSelectedCategory('all')
+      setSelectedAssignee('all')
+      setSearchQuery('')
+      setPage(1)
       setCustomExternalOrganization('')
       setExternalContactName('')
       setExternalContactEmail('')
@@ -220,7 +255,9 @@ export const InboxPage: React.FC = () => {
   const openInternalRequest = () => {
     internalRequestMutation.reset()
     const defaultDestination =
-      [currentUser.unit_id, currentUser.company_id].find((id) =>
+      (isBackendMode
+        ? [`unit:${currentUser.unit_id}`, `company:${currentUser.company_id}`]
+        : [currentUser.unit_id, currentUser.company_id]).find((id) =>
         requestDestinations.some((entity) => entity.id === id)
       ) ?? requestDestinations[0]?.id ?? ''
     const defaultCategory = internalCategories[0]?.id ?? ''
@@ -293,50 +330,36 @@ export const InboxPage: React.FC = () => {
             {meta?.total || messages.length} Total Messages
           </Badge>
           <>
-            <Button
-              onClick={openInternalRequest}
-              disabled={!internalCategories.length || !staffList?.length}
-              className="gap-2"
-            >
-              <Plus className="h-4 w-4" />
-              New Internal Request
-            </Button>
-            <Button
-              onClick={openExternalRequest}
-              disabled={!externalCategories.length}
-              variant="outline"
-              className="gap-2"
-            >
-              <ExternalLink className="h-4 w-4" />
-              New External Request
-            </Button>
+              <Button
+                onClick={openInternalRequest}
+                disabled={!internalCategories.length || !requestDestinations.length
+                  || (isBackendMode ? !routing.data?.staff.length : !staffList?.length)}
+                className="gap-2"
+              >
+                <Plus className="h-4 w-4" />
+                New Internal Request
+              </Button>
+              <Button
+                onClick={openExternalRequest}
+                disabled={!externalCategories.length}
+                variant="outline"
+                className="gap-2"
+              >
+                <ExternalLink className="h-4 w-4" />
+                New External Request
+              </Button>
           </>
         </div>
       </div>
 
-      {messageStats && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total messages</p>
-            <p className="mt-1 text-xl font-black text-slate-900">{messageStats.total}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">New</p>
-            <p className="mt-1 text-xl font-black text-sky-600">{messageStats.by_status.new ?? 0}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Overdue</p>
-            <p className="mt-1 text-xl font-black text-rose-600">{messageStats.overdue}</p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg first reply</p>
-            <p className="mt-1 text-xl font-black text-slate-900">
-              {messageStats.average_first_response_hours == null
-                ? '—'
-                : `${messageStats.average_first_response_hours}h`}
-            </p>
-          </div>
-        </div>
+      {isBackendMode && requestCategories.isError && (
+        <p role="alert" className="text-xs text-rose-700">Unable to load request topics. Reload the page and try again.</p>
+      )}
+      {isBackendMode && routing.isError && (
+        <p role="alert" className="text-xs text-rose-700">Unable to load request destinations. Reload the page and try again.</p>
+      )}
+      {isBackendMode && requestCategories.isSuccess && externalCategories.length === 0 && (
+        <p className="text-xs text-slate-500">An administrator must configure an external request topic before records can be created.</p>
       )}
 
       {/* Filter and Search Bar */}
@@ -773,7 +796,7 @@ export const InboxPage: React.FC = () => {
               <option value="">Select a staff member...</option>
               {internalAssignees.map((staff) => (
                 <option key={staff.id} value={staff.id}>
-                  {staff.name} · {staff.job_title || staff.department || staff.role}
+                  {staff.name}{staff.job_title ? ` · ${staff.job_title}` : ''}
                 </option>
               ))}
             </select>
@@ -847,7 +870,7 @@ export const InboxPage: React.FC = () => {
         open={externalRequestOpen}
         onClose={() => setExternalRequestOpen(false)}
         title="New External Organization Request"
-        description="Create a follow-up record for an organization such as UBA. This demo does not send an email or contact the organization."
+        description="Create a follow-up record for an organization such as UBA. This does not send an email or contact the organization."
         maxWidth="xl"
       >
         <form
@@ -858,10 +881,10 @@ export const InboxPage: React.FC = () => {
           }}
         >
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Tracking only: record that the organization needs follow-up, then update the status and internal notes after contact is made outside this app. Your scoped managers can view this record.
+            Tracking only: record that the organization needs follow-up, then update the status and internal notes after contact is made outside this app. {isBackendMode ? 'HR and Super Admin can view this record.' : 'Your scoped managers can view this record.'}
           </div>
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Requesting unit: <span className="font-semibold">{requestingUnit?.name || 'GUE Group'}</span>
+            Requesting unit: <span className="font-semibold">{isBackendMode ? currentUser.unit_id || currentUser.company_id || 'Not specified' : requestingUnit?.name || 'GUE Group'}</span>
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
