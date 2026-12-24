@@ -194,7 +194,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
             )}
           </NavLink>
 
-            <NavLink
+          {!isBackendMode && <NavLink
               to="/meetings"
               className={({ isActive }) =>
                 cn(
@@ -211,9 +211,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
                   <span>Meetings & Events</span>
                 </div>
               )}
-            </NavLink>
+            </NavLink>}
 
-          {canAccessOperations && (
+          {canAccessOperations && (!isBackendMode || OPERATIONS_BACKEND_ENABLED) && (
               <NavLink
                 to="/operations"
                 className={({ isActive }) =>
@@ -234,7 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
               </NavLink>
           )}
 
-          {canAccessPayroll && (
+          {canAccessPayroll && !isBackendMode && (
               <NavLink
                 to="/operations/payroll"
                 className={({ isActive }) =>
@@ -344,7 +344,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenSimulator }) => {
               </NavLink>
           )}
 
-          {(currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
+          {!isBackendMode && (currentUser.role === 'hr' || currentUser.role === 'super_admin') && (
             <NavLink
               to="/recruitment"
               className={({ isActive }) =>

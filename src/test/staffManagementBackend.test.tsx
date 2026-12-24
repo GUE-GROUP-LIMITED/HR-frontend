@@ -31,7 +31,6 @@ function renderPage() {
 
 describe('Live staff details', () => {
   beforeEach(() => {
-    vi.spyOn(api.staff, 'getContactDetails').mockResolvedValue(null)
     vi.spyOn(api.organization, 'list').mockResolvedValue({
       companies: [
         { id: 'gue-group', name: 'GUE Group Limited', is_active: true },
@@ -138,23 +137,6 @@ describe('Live staff details', () => {
     expect(screen.getByRole('button', { name: 'Change access role' })).toBeInTheDocument()
   })
 
-  it('displays imported contact details on the staff profile', async () => {
-    vi.spyOn(api.staff, 'list').mockResolvedValue([employee])
-    vi.spyOn(api.categories, 'list').mockResolvedValue([])
-    vi.spyOn(api.monitoring, 'getStaffList').mockResolvedValue([])
-    vi.mocked(api.staff.getContactDetails).mockResolvedValue({
-      personal_email: 'person@example.test',
-      contact_phone: '555123',
-      next_of_kin_name: 'Contact Person',
-      qualification: 'BSc',
-    })
-    renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: employee.name }, { timeout: 15000 }))
-    expect(await screen.findByText('person@example.test')).toBeInTheDocument()
-    expect(screen.getByText('555123')).toBeInTheDocument()
-    expect(screen.getByText('Contact Person')).toBeInTheDocument()
-  })
-
   it('edits live profile fields without replacing topics when loading fails', async () => {
     vi.spyOn(api.staff, 'list').mockResolvedValue([employee])
     vi.spyOn(api.categories, 'list').mockRejectedValue(new Error('Unavailable'))
@@ -258,22 +240,6 @@ describe('Live staff details', () => {
     }))
   })
 
-  it('lets an admin edit only changed contact fields', async () => {
-    vi.spyOn(api.staff, 'list').mockResolvedValue([employee])
-    vi.spyOn(api.categories, 'list').mockResolvedValue([])
-    vi.spyOn(api.monitoring, 'getStaffList').mockResolvedValue([])
-    vi.mocked(api.staff.getContactDetails).mockResolvedValue({
-      personal_email: 'person@example.test', address: 'Old address', qualification: 'Degree',
-    })
-    const update = vi.spyOn(api.staff, 'updateContactDetails').mockResolvedValue()
-    renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: employee.name }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit contact details' }))
-    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'New address' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save contact details' }))
-    await waitFor(() => expect(update).toHaveBeenCalledWith(employee.id, { address: 'New address' }))
-  })
-
   it('accepts a custom department without changing other assignments', async () => {
     vi.spyOn(api.staff, 'list').mockResolvedValue([employee])
     vi.spyOn(api.categories, 'list').mockResolvedValue([])
@@ -345,27 +311,12 @@ describe('Live staff details', () => {
     await waitFor(() => expect(update.mock.calls[0][1].work_location).toBe('Old branch'))
   })
 
-  it('creates a location and makes it selectable when registering staff', async () => {
+  it('hides work-location management because the backend has no location route', async () => {
     vi.spyOn(api.staff, 'list').mockResolvedValue([])
     vi.spyOn(api.categories, 'list').mockResolvedValue([])
     vi.spyOn(api.monitoring, 'getStaffList').mockResolvedValue([])
-    const initial = await api.organization.list()
-    const newLocation = { id: 'new-town', name: 'New Town', is_active: true }
-    let created = false
-    vi.mocked(api.organization.list).mockImplementation(async () => ({
-      ...initial, locations: created ? [...initial.locations, newLocation] : initial.locations,
-    }))
-    const createLocation = vi.spyOn(api.organization, 'createLocation').mockImplementation(async () => {
-      created = true
-      return newLocation
-    })
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Manage work locations' }))
-    fireEvent.change(screen.getByLabelText('New work location'), { target: { value: 'New Town' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add work location' }))
-    await waitFor(() => expect(createLocation).toHaveBeenCalledWith('New Town'))
-    fireEvent.keyDown(window, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: 'Register New Staff' }))
-    expect(await screen.findByRole('option', { name: 'New Town' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Register New Staff' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Manage work locations' })).not.toBeInTheDocument()
   })
 })

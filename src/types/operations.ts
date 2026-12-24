@@ -41,7 +41,6 @@ export interface OperationalWorkItem {
 export type LiveOperationStatus =
   | 'open'
   | 'in_progress'
-  | 'needs_review'
   | 'blocked'
   | 'completed'
   | 'cancelled'
@@ -50,9 +49,10 @@ export interface LiveOperationWorkItem {
   id: string
   entity_id: string
   title: string
-  workstream: string | null
   description: string | null
+  assigned_to?: string | null
   status: LiveOperationStatus
+  priority?: 'low' | 'medium' | 'high'
   due_at: string | null
 }
 

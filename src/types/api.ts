@@ -32,6 +32,17 @@ export interface MessageFilters {
   limit?: number
 }
 
+export interface MeMessageFilters {
+  status?: MessageStatus | 'all'
+  page?: number
+  limit?: number
+}
+
+export interface MeResponseFilters {
+  page?: number
+  limit?: number
+}
+
 export interface StaffFilters {
   q?: string
   department?: string
@@ -84,6 +95,7 @@ export interface PublicContactPayload {
   message: string
   category?: string
   website_key?: string
+  website_url?: string
 }
 
 export interface InternalRequestPayload {
@@ -120,6 +132,9 @@ export interface CreateStaffPayload {
   work_location?: string
   date_of_birth?: string
   hire_date?: string
+  employment_type?: string
+  manager_id?: string
+  access_scopes?: User['access_scopes']
   additional_roles?: string[]
   category_ids: string[]
 }
@@ -137,6 +152,7 @@ export interface UpdateStaffPayload {
   hire_date?: string
   employment_type?: string
   manager_id?: string
+  access_scopes?: User['access_scopes']
   category_ids?: string[]
   additional_roles?: string[]
   role?: User['role']
@@ -226,6 +242,29 @@ export interface UserFilters {
   is_active?: boolean
   page?: number
   limit?: number
+  all_pages?: boolean
+}
+
+export interface NotificationFilters {
+  unread?: boolean
+}
+
+export interface AuditLogFilters {
+  minimum_importance?: 'low' | 'medium' | 'high' | 'critical'
+  actor_id?: string
+  action?: string
+  entity?: string
+  from?: string
+  to?: string
+  page?: number
+  limit?: number
+}
+
+export interface TerminationRequestFilters {
+  status?: string
+  staff_id?: string
+  page?: number
+  limit?: number
 }
 
 export interface CreateUserPayload {
@@ -236,6 +275,8 @@ export interface CreateUserPayload {
 }
 
 export interface UpdateUserPayload extends Partial<Omit<CreateUserPayload, 'password'>> {
+  phone?: string | null
+  department?: string | null
   is_active?: boolean
 }
 

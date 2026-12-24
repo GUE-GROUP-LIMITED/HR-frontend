@@ -21,7 +21,6 @@ import { User, UserRole } from '@/types'
 import {
   CreateStaffPayload,
   OrganizationDirectory,
-  StaffContactDetails,
   StaffTerminationDecision,
   StaffTransferPayload,
   UpdateStaffPayload,
@@ -65,19 +64,6 @@ const NON_DEPARTMENT_ALIASES = [
   'West Africa',
   'West Africa/Training Center',
   'West Africa/Training Centre',
-]
-
-const CONTACT_FIELDS: { key: keyof StaffContactDetails; label: string }[] = [
-  { key: 'personal_email', label: 'Personal email' },
-  { key: 'response_email', label: 'Form account email' },
-  { key: 'contact_phone', label: 'Form phone' },
-  { key: 'address', label: 'Address' },
-  { key: 'next_of_kin_name', label: 'Next of kin' },
-  { key: 'next_of_kin_address', label: 'Next of kin address' },
-  { key: 'next_of_kin_phone', label: 'Next of kin phone' },
-  { key: 'qualification', label: 'Qualification' },
-  { key: 'employment_status', label: 'Employment status' },
-  { key: 'nature_of_employment', label: 'Nature of employment' },
 ]
 
 const DepartmentField: React.FC<{
@@ -212,7 +198,6 @@ export const StaffManagementPage: React.FC = () => {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false)
   const [locationName, setLocationName] = useState('')
   const [detailStaffId, setDetailStaffId] = useState<string | null>(null)
-  const [contactEdit, setContactEdit] = useState<StaffContactDetails | null>(null)
   const [staffAction, setStaffAction] = useState<{ staff: User; action: StaffAction } | null>(null)
   const [actionNotice, setActionNotice] = useState('')
   const [actionError, setActionError] = useState('')
@@ -323,14 +308,6 @@ export const StaffManagementPage: React.FC = () => {
     return matchesDepartment && matchesSearch
   })
   const detailStaff = directoryStaff.find((staff) => staff.id === detailStaffId)
-  const { data: contactDetails, error: contactDetailsError, isLoading: contactDetailsLoading } = useQuery({
-    queryKey: ['staff-contact-details', currentUser.id, detailStaff?.id],
-    queryFn: () => api.staff.getContactDetails(detailStaff!.id),
-    enabled: isBackendMode && Boolean(detailStaff),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  })
   const canEditDirectoryStaff = (staff: User) =>
     (!isBackendMode || staff.role === 'staff' || (isBackendRole(staff.role) && currentUser.role === 'super_admin')) &&
     canManageStaffMember(currentUser, staff)
@@ -375,13 +352,6 @@ export const StaffManagementPage: React.FC = () => {
       setActionError('')
     },
     onError: (error) => setActionError(staffErrorMessage(error, 'Unable to update staff profile.')),
-  })
-  const updateContactMutation = useMutation({
-    mutationFn: ({ id, details }: { id: string; details: StaffContactDetails }) => api.staff.updateContactDetails(id, details),
-    onSuccess: (_result, { id }) => {
-      queryClient.invalidateQueries({ queryKey: ['staff-contact-details', currentUser.id, id] })
-      setContactEdit(null)
-    },
   })
   const changeRoleMutation = useMutation({
     mutationFn: ({ id, role, expectedRole }: { id: string; role: BackendRole; expectedRole: BackendRole }) =>
@@ -504,7 +474,7 @@ export const StaffManagementPage: React.FC = () => {
       role: staff.role,
       category_ids: staff.categories ?? [],
       ...(currentUser.role === 'hr' || currentUser.role === 'super_admin'
-        ? { date_of_birth: detail.date_of_birth, hire_date: detail.hire_date }
+        ? { date_of_birth: staff.date_of_birth, hire_date: staff.hire_date }
         : {}),
     })
     setAdditionalDuties((staff.additional_roles ?? []).join('\n'))
@@ -681,7 +651,7 @@ export const StaffManagementPage: React.FC = () => {
         )}
 
         {canManageStaff && <div className="flex flex-wrap gap-2">
-          {canManageLocations && <Button variant="outline" onClick={() => {
+          {canManageLocations && !isBackendMode && <Button variant="outline" onClick={() => {
             createLocationMutation.reset()
             setIsLocationModalOpen(true)
           }}>Manage work locations</Button>}
@@ -959,7 +929,7 @@ export const StaffManagementPage: React.FC = () => {
 
       <Dialog
         open={Boolean(detailStaff)}
-        onClose={() => { setDetailStaffId(null); setContactEdit(null) }}
+        onClose={() => setDetailStaffId(null)}
         title="Staff details"
         description={detailStaff?.name}
         maxWidth="lg"
@@ -990,57 +960,6 @@ export const StaffManagementPage: React.FC = () => {
                 </div>
               ))}
             </dl>
-            {isBackendMode && (
-              <div className="border-t border-slate-100 pt-4">
-                <h3 className="mb-3 text-xs font-bold text-slate-700">Contact and employment details</h3>
-                {contactDetailsLoading && <p className="text-xs text-slate-500">Loading contact details...</p>}
-                {contactDetailsError && <p role="alert" className="text-xs text-red-700">Unable to load contact details.</p>}
-                {!contactDetailsLoading && !contactDetailsError && !contactDetails && (
-                  <p className="text-xs text-slate-500">No contact details provided.</p>
-                )}
-                {contactEdit ? (
-                  <form className="space-y-3" onSubmit={(event) => {
-                    event.preventDefault()
-                    const changes: StaffContactDetails = {}
-                    for (const { key } of CONTACT_FIELDS) {
-                      if ((contactEdit[key] ?? '') !== (contactDetails?.[key] ?? '')) changes[key] = contactEdit[key] ?? null
-                    }
-                    if (Object.keys(changes).length) updateContactMutation.mutate({ id: detailStaff.id, details: changes })
-                    else setContactEdit(null)
-                  }}>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {CONTACT_FIELDS.map(({ key, label }) => <label key={key} className="text-xs font-semibold text-slate-700">
-                        {label}
-                        <Input value={contactEdit[key] ?? ''} onChange={(event) => setContactEdit((previous) =>
-                          previous ? { ...previous, [key]: event.target.value } : previous
-                        )} />
-                      </label>)}
-                    </div>
-                    {updateContactMutation.error && <p role="alert" className="text-xs text-red-700">
-                      {staffErrorMessage(updateContactMutation.error, 'Unable to update contact details.')}
-                    </p>}
-                    <div className="flex gap-2">
-                      <Button type="submit" disabled={updateContactMutation.isPending}>Save contact details</Button>
-                      <Button type="button" variant="outline" onClick={() => setContactEdit(null)}>Cancel</Button>
-                    </div>
-                  </form>
-                ) : contactDetails && (
-                  <dl className="grid gap-3 sm:grid-cols-2">
-                    {CONTACT_FIELDS.map(({ key, label }) => (
-                      <div key={key}>
-                        <dt className="text-xs font-semibold text-slate-500">{label}</dt>
-                        <dd className="mt-1 whitespace-pre-wrap break-words text-slate-900">{contactDetails[key] || 'Not provided'}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {!contactEdit && !contactDetailsLoading && !contactDetailsError && canEditDirectoryStaff(detailStaff) &&
-                  <Button type="button" variant="outline" className="mt-3" onClick={() => {
-                    updateContactMutation.reset()
-                    setContactEdit({ ...(contactDetails ?? {}) })
-                  }}>Edit contact details</Button>}
-              </div>
-            )}
             {canEditDirectoryStaff(detailStaff) ? (
               <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                 <Button type="button" onClick={() => openStaffAction('edit', detailStaff)}>Update information</Button>

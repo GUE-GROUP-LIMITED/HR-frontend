@@ -150,25 +150,24 @@ export const InboxPage: React.FC = () => {
   )
   const requestDestinations = isBackendMode
     ? [
-      ...(routing.data?.companies ?? []).map((company) => ({ id: `company:${company.id}`, name: company.name })),
-      ...(routing.data?.units ?? []).map((unit) => ({ id: `unit:${unit.id}`, name: unit.name })),
+      ...(routing.data?.companies ?? []).map((company) => ({ id: company.id, name: company.name })),
+      ...(routing.data?.units ?? []).map((unit) => ({ id: unit.id, name: unit.name })),
     ]
     : demoRequestDestinations
   const requestingUnit = isBackendMode
-    ? requestDestinations.find((entity) => entity.id === `unit:${currentUser.unit_id}`)
-      ?? requestDestinations.find((entity) => entity.id === `company:${currentUser.company_id}`)
+    ? requestDestinations.find((entity) => entity.id === currentUser.unit_id)
+      ?? requestDestinations.find((entity) => entity.id === currentUser.company_id)
     :
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.unit_id) ??
     GROUP_ENTITIES.find((entity) => entity.id === currentUser.company_id)
   const eligibleAssignees = (targetUnitId: string) => {
     if (isBackendMode) {
-      const [kind, ...idParts] = targetUnitId.split(':')
-      const id = idParts.join(':')
-      const companyId = routing.data?.units.find((unit) => unit.id === id)?.company_id
+      const unit = routing.data?.units.find((item) => item.id === targetUnitId)
+      const isCompany = routing.data?.companies.some((company) => company.id === targetUnitId)
       return (routing.data?.staff ?? []).filter((staff) =>
-        kind === 'company'
-          ? staff.company_id === id
-          : kind === 'unit' && staff.unit_id === id && staff.company_id === companyId
+        isCompany
+          ? staff.company_id === targetUnitId
+          : Boolean(unit && staff.unit_id === unit.id && staff.company_id === unit.company_id)
       )
     }
     return (staffList ?? []).filter(
@@ -256,7 +255,7 @@ export const InboxPage: React.FC = () => {
     internalRequestMutation.reset()
     const defaultDestination =
       (isBackendMode
-        ? [`unit:${currentUser.unit_id}`, `company:${currentUser.company_id}`]
+        ? [currentUser.unit_id, currentUser.company_id]
         : [currentUser.unit_id, currentUser.company_id]).find((id) =>
         requestDestinations.some((entity) => entity.id === id)
       ) ?? requestDestinations[0]?.id ?? ''

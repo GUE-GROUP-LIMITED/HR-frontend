@@ -72,7 +72,7 @@ describe('Live external requests', () => {
     const button = await screen.findByRole('button', { name: 'New Internal Request' })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
-    fireEvent.change(screen.getByDisplayValue('Company'), { target: { value: 'unit:u1' } })
+    fireEvent.change(screen.getByDisplayValue('Company'), { target: { value: 'u1' } })
     expect(screen.getByRole('option', { name: 'Responder · Officer' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Other' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByDisplayValue('Select a staff member...'), { target: { value: 's1' } })
@@ -80,7 +80,7 @@ describe('Live external requests', () => {
     fireEvent.change(screen.getByPlaceholderText('Include the context and action needed.'), { target: { value: 'Details' } })
     fireEvent.submit(screen.getByPlaceholderText('Briefly describe the request').closest('form')!)
     await waitFor(() => expect(create).toHaveBeenCalledWith({
-      category_id: 'topic-1', target_unit_id: 'unit:u1', assignee_id: 's1', subject: 'Help', message: 'Details',
+      category_id: 'topic-1', target_unit_id: 'u1', assignee_id: 's1', subject: 'Help', message: 'Details',
     }, employee))
     await waitFor(() => expect(screen.getByLabelText('Message source')).toHaveValue('internal'))
   })

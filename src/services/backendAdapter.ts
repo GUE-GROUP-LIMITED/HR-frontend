@@ -45,12 +45,6 @@ export interface BackendUser {
     resolved?: number
     overdue?: number
   }
-  job_title?: string | null
-  company_id?: string | null
-  unit_id?: string | null
-  work_location?: string | null
-  date_of_birth?: string | null
-  hire_date?: string | null
   employment_type?: string | null
   manager_id?: string | null
   access_scopes?: Array<Record<string, unknown>>
@@ -74,6 +68,7 @@ export interface BackendCategory {
   default_assignee_id?: string | null
   description?: string | null
   audience?: 'public' | 'internal' | 'external' | 'all'
+  keywords?: string[]
   is_active?: boolean
   created_at?: string
 }
@@ -128,19 +123,6 @@ export interface BackendMessage {
   body: string
   category_id?: string | null
   category?: { id: string; name: string }
-  source_type?: Message['source_type'] | string
-  requester_id?: string
-  source_company_id?: string
-  source_work_location?: string
-  source_unit_id?: string
-  source_unit_name?: string
-  target_unit_id?: string
-  target_unit_name?: string
-  external_organization?: string
-  external_contact_name?: string
-  external_contact_email?: string
-  organization_name?: string
-  contact_name?: string
   contact_email?: string
   status: MessageStatus
   assigned_to?: string | { id: string; name?: string; email?: string } | null
@@ -181,10 +163,18 @@ export interface BackendAuditLog {
   actor_name?: string
   actor_role?: string
   action: string
+  importance?: 'low' | 'medium' | 'high' | 'critical'
   entity: string
   entity_id: string
   metadata?: Record<string, unknown>
   created_at: string
+}
+
+export interface BackendAuditLogDetail extends BackendAuditLog {
+  reversal?: {
+    requests?: Array<{ method: string; path: string; body?: Record<string, unknown> }>
+    restores?: string[]
+  }
 }
 
 export interface BackendTerminationRequest {
@@ -330,12 +320,6 @@ export function mapBackendUser(user: BackendUser): User {
     additional_roles: user.additional_roles ?? [],
     is_active: user.is_active ?? true,
     categories: user.category_ids ?? [],
-    job_title: user.job_title ?? undefined,
-    company_id: user.company_id ?? undefined,
-    unit_id: user.unit_id ?? undefined,
-    work_location: user.work_location ?? undefined,
-    date_of_birth: user.date_of_birth ?? undefined,
-    hire_date: user.hire_date ?? undefined,
     employment_type: user.employment_type ?? undefined,
     manager_id: user.manager_id ?? undefined,
     promotion_history: user.promotion_history,
@@ -373,6 +357,8 @@ export function mapBackendCategory(category: BackendCategory): Category {
     audience: category.audience === 'all' || !category.audience ? 'both' : category.audience,
     default_assignee_id: category.default_assignee_id ?? null,
     description: category.description ?? undefined,
+    keywords: category.keywords ?? [],
+    is_active: category.is_active ?? true,
   }
 }
 
@@ -436,7 +422,7 @@ export function mapBackendResponse(
     staff_name: staff?.name || staffId,
     staff_avatar: staff?.avatar,
     body: response.body,
-    sent_to_sender: response.sent_to_sender || response.email_queued || false,
+    sent_to_sender: response.sent_to_sender ?? false,
     first_response: response.first_response ?? false,
     created_at: response.created_at,
   }
@@ -629,6 +615,7 @@ export function mapBackendAuditLog(log: BackendAuditLog): AuditLog {
     actor_name: log.actor_name || log.actor_id || 'System',
     actor_role: asUserRole(log.actor_role),
     action: log.action,
+    importance: log.importance,
     entity: log.entity,
     entity_id: log.entity_id,
     metadata: log.metadata,
@@ -819,6 +806,9 @@ export interface BackendOperationalWorkItem {
   assignee_name?: string | null
   due_date?: string | null
   dueDate?: string | null
+  description?: string | null
+  assigned_to?: string | null
+  due_at?: string | null
   created_at?: string
   updated_at?: string
 }
@@ -852,14 +842,13 @@ export function mapBackendGroupEntity(entity: BackendGroupEntity): GroupEntity {
 }
 
 export function mapBackendOperationalWorkItem(item: BackendOperationalWorkItem): OperationalWorkItem {
-  const status = (
-    item.status === 'in_progress' ||
-    item.status === 'needs_review' ||
-    item.status === 'blocked' ||
-    item.status === 'complete'
-      ? item.status
-      : 'planned'
-  ) as OperationalWorkStatus
+  const status: OperationalWorkStatus = item.status === 'in_progress'
+    ? 'in_progress'
+    : item.status === 'blocked'
+      ? 'blocked'
+      : item.status === 'completed'
+        ? 'complete'
+        : 'planned'
   const priority = (
     item.priority === 'low' ||
     item.priority === 'medium' ||
@@ -868,19 +857,19 @@ export function mapBackendOperationalWorkItem(item: BackendOperationalWorkItem):
       ? item.priority
       : undefined
   ) as OperationalWorkItem['priority']
-  const dueDate = item.due_date ?? item.dueDate ?? undefined
+  const dueDate = item.due_at ?? item.due_date ?? item.dueDate ?? undefined
 
   return {
     id: item.id,
     entityId: item.entity_id ?? item.entityId ?? '',
     title: item.title || '',
     workstream: item.workstream || '',
-    summary: item.summary || '',
+    summary: item.description ?? item.summary ?? '',
     status,
     priority,
     owner_id: item.owner_id ?? undefined,
     owner_name: item.owner_name ?? undefined,
-    assignee_id: item.assignee_id ?? undefined,
+    assignee_id: item.assigned_to ?? item.assignee_id ?? undefined,
     assignee_name: item.assignee_name ?? undefined,
     dueDate: dueDate || undefined,
     created_at: item.created_at,

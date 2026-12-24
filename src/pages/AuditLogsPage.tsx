@@ -21,7 +21,7 @@ export const AuditLogsPage: React.FC = () => {
 
   const { data: logs, isLoading } = useQuery({
     queryKey: ['audit-logs'],
-    queryFn: () => api.auditLogs.list(),
+    queryFn: () => api.auditLogs.list({ minimum_importance: 'low' }),
   })
 
   const filteredLogs = logs?.filter((l) => {

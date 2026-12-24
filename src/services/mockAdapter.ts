@@ -30,7 +30,10 @@ import {
   StaffTransferPayload,
   CreateStaffPayload,
   UpdateStaffPayload,
+  UpdateWebsitePayload,
   WorkLocation,
+  CreateOperationalWorkItemPayload,
+  UpdateOperationalWorkItemPayload,
 } from '@/types/api'
 import {
   GroupEntity,
@@ -119,6 +122,7 @@ const STORAGE_KEYS = {
   WEB_ORDERS: 'gue_hr_logistics_website_orders_v1',
   POS_CATALOG: 'gue_hr_pos_catalog_v1',
   WORK_LOCATIONS: 'gue_hr_work_locations_v1',
+  OPERATION_WORK_ITEMS: 'gue_hr_operation_work_items_v1',
 }
 const DEFAULT_WORK_LOCATIONS: WorkLocation[] = ['Wannune', 'Gboko', 'Asukunya', 'Makurdi', 'Abuja']
   .map((name) => ({ id: name.toLowerCase(), name, is_active: true }))

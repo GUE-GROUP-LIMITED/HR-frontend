@@ -7,14 +7,13 @@ describe('Live staff API payloads', () => {
     vi.resetModules()
   })
 
-  it('creates work locations through the authenticated backend', async () => {
+  it('does not call a work location route that is not mounted', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
-    const location = { id: 'new-town', name: 'New Town', is_active: true }
-    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: location } })
-    expect(await api.organization.createLocation('New Town')).toEqual(location)
-    expect(post).toHaveBeenCalledWith('/work-locations', { name: 'New Town' })
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
+    await expect(api.organization.createLocation('New Town')).rejects.toThrow('not available')
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('preserves category descriptions and routing audiences in backend mode', async () => {
@@ -56,7 +55,7 @@ describe('Live staff API payloads', () => {
     })
 
     const result = await api.messages.list({ source_type: 'external' })
-    expect(get).toHaveBeenCalledWith('/messages', { params: { source_type: 'external' } })
+    expect(get).toHaveBeenCalledWith('/messages', { params: { page: 1, limit: 100 } })
     expect(result.data[0]).toMatchObject({
       source_type: 'external', requester_id: 'staff-1', external_organization: 'Partner',
       source_unit_id: 'branch', sender_email: '',
@@ -88,7 +87,7 @@ describe('Live staff API payloads', () => {
       data: { data: { message_id: 'm1', status: 'assigned' } },
     })
     const payload = {
-      category_id: 'c1', target_unit_id: 'unit:u1', assignee_id: 's1', subject: 'Help', message: 'Details',
+      category_id: 'c1', target_unit_id: 'u1', assignee_id: 's1', subject: 'Help', message: 'Details',
     }
     await api.messages.createInternalRequest(payload, {
       id: 'staff-1', name: 'Employee', email: 'employee@example.test',
@@ -97,7 +96,7 @@ describe('Live staff API payloads', () => {
     expect(post).toHaveBeenCalledWith('/messages/internal-requests', payload)
   })
 
-  it('uses the live meetings endpoints', async () => {
+  it('does not call meeting endpoints that are not mounted', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
@@ -112,12 +111,11 @@ describe('Live staff API payloads', () => {
       starts_at: '2027-01-01T10:00:00Z', ends_at: '2027-01-01T11:00:00Z',
       audience: 'scoped_team' as const, invitee_ids: ['staff'],
     }
-    await api.meetings.list(user)
-    await api.meetings.create(payload, user)
-    await api.meetings.respond('m1', 'accepted', user)
-    expect(get).toHaveBeenCalledWith('/meetings')
-    expect(post).toHaveBeenCalledWith('/meetings', payload)
-    expect(post).toHaveBeenCalledWith('/meetings/m1/response', { response: 'accepted' })
+    await expect(api.meetings.list(user)).rejects.toThrow('not available')
+    await expect(api.meetings.create(payload, user)).rejects.toThrow('not available')
+    await expect(api.meetings.respond('m1', 'accepted', user)).rejects.toThrow('not available')
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('maps meeting notification bodies from the backend', async () => {
@@ -129,46 +127,43 @@ describe('Live staff API payloads', () => {
     })).toMatchObject({ message: 'Please attend', type: 'info', link: '/meetings?meeting=m1' })
   })
 
-  it('uses live recruitment opening endpoints and sends expected status', async () => {
+  it('does not call recruitment endpoints that are not mounted', async () => {
     const { api, apiClient } = await import('@/services/api')
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: [] } })
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: {} } })
     const payload = { title: 'Analyst', department: 'Finance', company_id: 'c1' }
-    await api.recruitment.listOpenings()
-    await api.recruitment.createOpening(payload)
-    await api.recruitment.updateOpeningStatus('o1', 'paused', 'open')
-    expect(get).toHaveBeenCalledWith('/recruitment/openings')
-    expect(post).toHaveBeenCalledWith('/recruitment/openings', payload)
-    expect(patch).toHaveBeenCalledWith('/recruitment/openings/o1/status', {
-      status: 'paused', expected_status: 'open',
-    })
+    await expect(api.recruitment.listOpenings()).rejects.toThrow('not available')
+    await expect(api.recruitment.createOpening(payload)).rejects.toThrow('not available')
+    await expect(api.recruitment.updateOpeningStatus('o1', 'paused', 'open')).rejects.toThrow('not available')
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
   })
 
-  it('uses live payroll period, line, and approval endpoints', async () => {
+  it('does not call payroll endpoints that are not mounted', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: [] } })
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {} } })
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: {} } })
-    await api.payroll.listPeriods()
-    await api.payroll.createPeriod('2026-12')
-    await api.payroll.updateLine('payroll_2026-12', 'line_staff1', { allowance: 5000 })
-    await api.payroll.approvePeriod('payroll_2026-12')
-    expect(get).toHaveBeenCalledWith('/payroll/periods')
-    expect(post).toHaveBeenNthCalledWith(1, '/payroll/periods', { period: '2026-12' })
-    expect(patch).toHaveBeenCalledWith('/payroll/periods/payroll_2026-12/lines/line_staff1', { allowance: 5000 })
-    expect(post).toHaveBeenNthCalledWith(2, '/payroll/periods/payroll_2026-12/group-approval')
+    await expect(api.payroll.listPeriods()).rejects.toThrow('not available')
+    await expect(api.payroll.createPeriod('2026-12')).rejects.toThrow('not available')
+    await expect(api.payroll.updateLine('payroll_2026-12', 'line_staff1', { allowance: 5000 })).rejects.toThrow('not available')
+    await expect(api.payroll.approvePeriod('payroll_2026-12')).rejects.toThrow('not available')
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
   })
 
-  it('updates only the supplied contact details', async () => {
+  it('does not call the unmounted staff contact details route', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: { updated: true } } })
-    await api.staff.updateContactDetails('staff-1', { address: 'Updated address' })
-    expect(patch).toHaveBeenCalledWith('/staff/staff-1/contact-details', { address: 'Updated address' })
+    await expect(api.staff.updateContactDetails('staff-1', { address: 'Updated address' })).rejects.toThrow('not available')
+    expect(patch).not.toHaveBeenCalled()
   })
 
   it('posts transfers to the live backend and maps the returned staff profile', async () => {
@@ -176,8 +171,10 @@ describe('Live staff API payloads', () => {
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { data: {
-      staff: { id: 's1', name: 'Employee', email: 'employee@example.test', role: 'staff', is_active: true },
-      email_status: 'queued', letter_text: 'Notice',
+      staff: { id: 's1' }, email_status: 'queued', letter_text: 'Notice',
+    } } })
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { data: {
+      id: 's1', name: 'Employee', email: 'employee@example.test', role: 'staff', is_active: true,
     } } })
     const payload = {
       company_id: 'c1', unit_id: 'u1', work_location: 'Makurdi',
@@ -187,7 +184,10 @@ describe('Live staff API payloads', () => {
     const result = await api.staff.transfer('s1', payload, {
       id: 'hr', name: 'HR', email: 'hr@example.test', role: 'hr', is_active: true, created_at: '2026-01-01',
     })
-    expect(post).toHaveBeenCalledWith('/staff/s1/transfer', payload)
+    expect(post).toHaveBeenCalledWith('/staff/s1/transfer', {
+      company_id: 'c1', unit_id: 'u1', work_location: 'Makurdi',
+      department: 'Engineering', effective_date: '2026-01-01', reason: 'Transfer',
+    })
     expect(result).toMatchObject({ staff: { id: 's1', name: 'Employee' }, email_status: 'queued' })
   })
 
@@ -201,6 +201,14 @@ describe('Live staff API payloads', () => {
           job_title: 'Senior Officer' },
       } } })
       .mockResolvedValueOnce({ data: { data: { id: 't1', staff_id: 's1', status: 'approved' } } })
+    vi.spyOn(apiClient, 'get').mockImplementation((url: string) => {
+      if (url === '/staff/s1') {
+        return Promise.resolve({ data: { data: {
+          id: 's1', name: 'Employee', email: 'employee@example.test', role: 'staff', is_active: true,
+        } } })
+      }
+      return Promise.resolve({ data: { data: [], meta: { total: 0 } } })
+    })
     const user = {
       id: 'hr', name: 'HR', email: 'hr@example.test', role: 'hr' as const,
       is_active: true, created_at: '2026-01-01',
@@ -223,25 +231,31 @@ describe('Live staff API payloads', () => {
     const { api, apiClient } = await import('@/services/api')
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ data: { data: { role: 'hr' } } })
     await api.users.changeRole('staff-1', 'hr', 'staff')
-    expect(patch).toHaveBeenCalledWith('/users/staff-1/role', { role: 'hr', expected_role: 'staff' })
+    expect(patch).toHaveBeenCalledWith('/users/staff-1', { role: 'hr' })
   })
 
   it('fetches all pages when including HR accounts in the directory', async () => {
     vi.stubEnv('MODE', 'development')
     vi.stubEnv('VITE_USE_MOCK_API', 'false')
     const { api, apiClient } = await import('@/services/api')
-    const users = Array.from({ length: 100 }, (_, index) => ({
+    const staff = Array.from({ length: 100 }, (_, index) => ({
       id: `staff-${index}`, name: `Staff ${index}`, email: 'staff@example.test', role: 'staff',
     }))
-    const get = vi.spyOn(apiClient, 'get')
-      .mockResolvedValueOnce({ data: { data: users, meta: { total: 101 } } })
-      .mockResolvedValueOnce({ data: { data: [{
-        id: 'hr-1', name: 'HR', email: 'hr@example.test', role: 'hr',
-      }], meta: { total: 101 } } })
+    const hrUser = { id: 'hr-1', name: 'HR', email: 'hr@example.test', role: 'hr' }
+    const get = vi.spyOn(apiClient, 'get').mockImplementation((url: string) => {
+      if (url === '/staff') {
+        return Promise.resolve({ data: { data: staff, meta: { total: 100 } } })
+      }
+      if (url === '/users') {
+        return Promise.resolve({ data: { data: [hrUser], meta: { total: 1 } } })
+      }
+      return Promise.resolve({ data: { data: [], meta: { total: 0 } } })
+    })
     const result = await api.staff.list({ include_hr: true })
     expect(result).toHaveLength(101)
     expect(result[100].role).toBe('hr')
-    expect(get).toHaveBeenNthCalledWith(2, '/staff', { params: { include_hr: true, page: 2, limit: 100 } })
+    expect(get).toHaveBeenCalledWith('/staff', { params: { page: 1, limit: 100 } })
+    expect(get).toHaveBeenCalledWith('/users', { params: { role: 'hr', page: 1, limit: 100 } })
   })
 
   it('fetches all staff pages for HR without sending a client-only option', async () => {

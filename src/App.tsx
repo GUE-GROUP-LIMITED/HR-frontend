@@ -18,10 +18,8 @@ import { AuditLogsPage } from '@/pages/AuditLogsPage'
 import { GroupOperationsPage } from '@/pages/GroupOperationsPage'
 import { LiveGroupOperationsPage } from '@/pages/LiveGroupOperationsPage'
 import { PayrollPage } from '@/pages/PayrollPage'
-import { LivePayrollPage } from '@/pages/LivePayrollPage'
 import { MeetingsPage } from '@/pages/MeetingsPage'
 import { RecruitmentPage } from '@/pages/RecruitmentPage'
-import { LiveRecruitmentPage } from '@/pages/LiveRecruitmentPage'
 import { PosDashboardPage } from '@/pages/PosDashboardPage'
 import { LogisticsPage } from '@/pages/LogisticsPage'
 import { WebOrdersPage } from '@/pages/WebOrdersPage'
@@ -89,15 +87,13 @@ const AppShell: React.FC = () => {
             <Route path="inbox" element={<InboxPage />} />
             <Route path="staff-dashboard" element={<StaffDashboardPage />} />
             <Route path="profile" element={<ProfilePage key={currentUser.id} />} />
-            <Route path="meetings" element={<MeetingsPage />} />
+            {!isBackendMode && <Route path="meetings" element={<MeetingsPage />} />}
             <Route path="staff-management" element={
               <PermissionPage permission="view_staff"><StaffManagementPage /></PermissionPage>
             } />
-            <Route path="recruitment" element={
-              <PermissionPage permission="manage_staff">
-                {isBackendMode ? <LiveRecruitmentPage /> : <RecruitmentPage />}
-              </PermissionPage>
-            } />
+            {!isBackendMode && <Route path="recruitment" element={
+              <PermissionPage permission="manage_staff"><RecruitmentPage /></PermissionPage>
+            } />}
             <Route path="monitoring" element={
               <PermissionPage permission="view_monitoring"><ResponseMonitoringPage /></PermissionPage>
             } />
@@ -115,16 +111,14 @@ const AppShell: React.FC = () => {
             <Route path="admin/audit-logs" element={
               <AdminPage><AuditLogsPage /></AdminPage>
             } />
-            <Route path="operations" element={
+            {(!isBackendMode || OPERATIONS_BACKEND_ENABLED) && <Route path="operations" element={
               <PermissionPage permission="view_operations">
                 {isBackendMode ? <LiveGroupOperationsPage /> : <GroupOperationsPage />}
               </PermissionPage>
-            } />
-            <Route path="operations/payroll" element={
-              <PermissionPage permission="view_payroll">
-                {isBackendMode ? <LivePayrollPage /> : <PayrollPage />}
-              </PermissionPage>
-            } />
+            } />}
+            {!isBackendMode && <Route path="operations/payroll" element={
+              <PermissionPage permission="view_payroll"><PayrollPage /></PermissionPage>
+            } />}
             {!isBackendMode && (
               <>
                 <Route path="pos" element={<PosDashboardPage />} />
